@@ -1,0 +1,17 @@
+{
+  "name": "Scène BreakTheCode",
+  "layers": [
+    {
+      "type": "btc_logo",
+      "x": 1,
+      "y": 1
+    },
+    {
+      "type": "discord_members",
+      "x": 25,
+      "y": 4,
+      "font_size": 12,
+      "color": "#00ff40"
+    }
+  ]
+}

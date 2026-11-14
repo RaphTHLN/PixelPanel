@@ -1,0 +1,13 @@
+[Unit]
+Description=Horloge et compteur Discord sur panneau iPixel Color
+
+[Service]
+Type=simple
+WorkingDirectory=%h/breakthecode-panel
+ExecStart=%h/breakthecode-panel/venv/bin/python %h/breakthecode-panel/panel.py --display all
+EnvironmentFile=-%h/breakthecode-panel/.env
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

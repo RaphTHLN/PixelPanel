@@ -1,0 +1,19 @@
+[package]
+name = "breakthecode-panel"
+version = "1.0.0"
+description = "PixelPanel Studio, interface Tauri pour un panneau iPixel Color"
+authors = ["BreakTheCode"]
+edition = "2021"
+
+[lib]
+name = "breakthecode_panel_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
