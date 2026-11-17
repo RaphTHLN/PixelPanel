@@ -7,7 +7,11 @@ from pypixelcolor import AsyncClient
 
 from panel.config import BRIGHTNESS, INITIAL_BACKOFF, MAX_BACKOFF, PANEL_MAC, logger
 from panel.events import emit
-from panel.render import create_test_pattern_hex
+from panel.render import (
+    create_test_pattern_hex,
+    create_test_pattern_image,
+    image_to_base64_png,
+)
 
 
 class PanelConnection:
@@ -88,6 +92,12 @@ class PanelConnection:
         elif action == "test_pattern":
             logger.info("Affichage du motif de test.")
             emit("show", scene="test_pattern")
+            pattern_img = create_test_pattern_image()
+            emit(
+                "frame",
+                scene="test_pattern",
+                image=image_to_base64_png(pattern_img),
+            )
             await self.client.send_image_hex(
                 hex_string=create_test_pattern_hex(),
                 file_extension=".png",

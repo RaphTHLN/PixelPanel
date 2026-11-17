@@ -1,25 +1,29 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import btcLogoUrl from "../BTC.png";
 import "./styles.css";
 
 const $ = (selector) => document.querySelector(selector);
 const canvas = $("#preview");
 const context = canvas.getContext("2d");
+context.imageSmoothingEnabled = false;
+
 const sceneCanvas = $("#scene-canvas");
 const sceneContext = sceneCanvas.getContext("2d");
-const rasterCanvas = document.createElement("canvas");
-rasterCanvas.width = 64;
-rasterCanvas.height = 16;
-const rasterContext = rasterCanvas.getContext("2d", { willReadFrequently: true });
-const smoothCanvas = document.createElement("canvas");
-smoothCanvas.width = 960;
-smoothCanvas.height = 240;
-const smoothContext = smoothCanvas.getContext("2d");
+sceneContext.imageSmoothingEnabled = false;
+
 const MATRIX_WIDTH = 64;
 const MATRIX_HEIGHT = 16;
-const PIXEL_SCALE = 15;
-const NUMBER_AREA = { left: 24, right: 63, center: 43 };
+
+const rasterCanvas = document.createElement("canvas");
+rasterCanvas.width = MATRIX_WIDTH;
+rasterCanvas.height = MATRIX_HEIGHT;
+const rasterContext = rasterCanvas.getContext("2d", { willReadFrequently: true });
+
+const editorRasterCanvas = document.createElement("canvas");
+editorRasterCanvas.width = MATRIX_WIDTH;
+editorRasterCanvas.height = MATRIX_HEIGHT;
+const editorRasterContext = editorRasterCanvas.getContext("2d", { willReadFrequently: true });
+
 const displayNames = {
   all: "Tout",
   clock: "Horloge",
@@ -28,6 +32,7 @@ const displayNames = {
   both: "Horloge et Discord",
   scene: "Scène personnalisée",
 };
+
 const layerNames = {
   text: "Texte libre",
   clock: "Horloge",
@@ -36,6 +41,7 @@ const layerNames = {
   tiktok_followers: "Abonnés TikTok",
   btc_logo: "Logo BTC",
 };
+
 const defaultScene = {
   name: "Scène BreakTheCode",
   layers: [
@@ -43,30 +49,15 @@ const defaultScene = {
     { type: "discord_members", x: 25, y: 4, font_size: 12, color: "#00ff40" },
   ],
 };
-const logo = new Image();
-const tintedLogo = document.createElement("canvas");
-tintedLogo.width = 12;
-tintedLogo.height = 12;
-logo.addEventListener("load", () => {
-  const tintContext = tintedLogo.getContext("2d");
-  tintContext.drawImage(logo, 0, 0, 12, 12);
-  tintContext.globalCompositeOperation = "source-in";
-  tintContext.fillStyle = "#00ff40";
-  tintContext.fillRect(0, 0, 12, 12);
-});
-logo.src = btcLogoUrl;
 
 let scene = structuredClone(defaultScene);
 let selectedLayer = 0;
 let drag = null;
 let processState = { running: false, kind: null };
 let lastCounts = { members: "----", online: "----", tiktok: "----" };
-let previewStarted = performance.now();
-let previewSource = null;
-let previewCount = "----";
-let previewOverride = null;
 let reconnectConfig = null;
-let animationFrame = 0;
+let activeAnimationTimer = null;
+let renderDebounceTimer = null;
 
 function log(message, kind = "normal") {
   const entry = document.createElement("p");
@@ -198,6 +189,102 @@ function updateProcessState(state) {
   }
 }
 
+function drawDotMatrix(ctx, rContext, width, height) {
+  const { data } = rContext.getImageData(0, 0, MATRIX_WIDTH, MATRIX_HEIGHT);
+  const pitchX = width / MATRIX_WIDTH;
+  const pitchY = height / MATRIX_HEIGHT;
+  const radius = Math.min(pitchX, pitchY) * 0.34;
+  ctx.fillStyle = "#050a07";
+  ctx.fillRect(0, 0, width, height);
+  for (let y = 0; y < MATRIX_HEIGHT; y += 1) {
+    for (let x = 0; x < MATRIX_WIDTH; x += 1) {
+      const offset = (y * MATRIX_WIDTH + x) * 4;
+      const red = data[offset];
+      const green = data[offset + 1];
+      const blue = data[offset + 2];
+      const isLit = red + green + blue > 45;
+      ctx.beginPath();
+      ctx.arc((x + 0.5) * pitchX, (y + 0.5) * pitchY, radius, 0, Math.PI * 2);
+      ctx.fillStyle = isLit ? `rgb(${red} ${green} ${blue})` : "#132019";
+      ctx.fill();
+      ctx.strokeStyle = isLit ? "#356b43" : "#1d3023";
+      ctx.lineWidth = Math.max(0.65, radius * 0.15);
+      ctx.stroke();
+    }
+  }
+}
+
+function renderDashboardPreview() {
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  if ($("#preview-style").value === "dots") {
+    drawDotMatrix(context, rasterContext, canvas.width, canvas.height);
+  } else {
+    context.imageSmoothingEnabled = false;
+    context.drawImage(rasterCanvas, 0, 0, canvas.width, canvas.height);
+  }
+}
+
+function renderEditorPreview() {
+  sceneContext.clearRect(0, 0, sceneCanvas.width, sceneCanvas.height);
+  drawDotMatrix(sceneContext, editorRasterContext, sceneCanvas.width, sceneCanvas.height);
+
+  if (scene.layers[selectedLayer]) {
+    const layer = scene.layers[selectedLayer];
+    const pitchX = sceneCanvas.width / MATRIX_WIDTH;
+    const pitchY = sceneCanvas.height / MATRIX_HEIGHT;
+    sceneContext.strokeStyle = "#ffffff";
+    sceneContext.lineWidth = 1.5;
+    sceneContext.strokeRect(Number(layer.x) * pitchX, Number(layer.y) * pitchY, 8 * pitchX, 7 * pitchY);
+  }
+}
+
+function setDashboardFrame(base64Png) {
+  const img = new Image();
+  img.onload = () => {
+    rasterContext.clearRect(0, 0, MATRIX_WIDTH, MATRIX_HEIGHT);
+    rasterContext.drawImage(img, 0, 0);
+    renderDashboardPreview();
+  };
+  img.src = `data:image/png;base64,${base64Png}`;
+}
+
+function handleFrameEvent(payload) {
+  if (activeAnimationTimer) {
+    clearInterval(activeAnimationTimer);
+    activeAnimationTimer = null;
+  }
+  if (payload.frames && payload.frames.length > 1) {
+    const frames = payload.frames;
+    let frameIndex = 0;
+    setDashboardFrame(frames[0]);
+    activeAnimationTimer = setInterval(() => {
+      frameIndex = (frameIndex + 1) % frames.length;
+      setDashboardFrame(frames[frameIndex]);
+    }, payload.duration_ms || 120);
+  } else if (payload.image) {
+    setDashboardFrame(payload.image);
+  }
+}
+
+function scheduleSceneRender() {
+  if (renderDebounceTimer) clearTimeout(renderDebounceTimer);
+  renderDebounceTimer = setTimeout(async () => {
+    if (!window.__TAURI_INTERNALS__) return;
+    try {
+      const b64 = await invoke("render_scene_preview", { scene });
+      const img = new Image();
+      img.onload = () => {
+        editorRasterContext.clearRect(0, 0, MATRIX_WIDTH, MATRIX_HEIGHT);
+        editorRasterContext.drawImage(img, 0, 0);
+        renderEditorPreview();
+      };
+      img.src = `data:image/png;base64,${b64}`;
+    } catch (error) {
+      log(`Rendu de la scène : ${error}`, "error");
+    }
+  }, 150);
+}
+
 function handlePanelEvent(payload) {
   if (!payload || typeof payload !== "object") return;
   const { event } = payload;
@@ -223,207 +310,14 @@ function handlePanelEvent(payload) {
       lastCounts.tiktok = payload.tiktok;
       $("#tiktok-stat").textContent = payload.tiktok;
     }
-  } else if (event === "show") {
-    previewSource = payload.scene;
-    if (payload.value !== undefined) {
-      previewCount = payload.value;
-    }
-    previewOverride = previewSource;
+  } else if (event === "frame") {
+    handleFrameEvent(payload);
   } else if (event === "action_done") {
     if (payload.action === "power_off") {
-      previewSource = "off";
-      previewOverride = "off";
-    } else if (payload.action === "power_on") {
-      previewSource = "clock";
-      previewOverride = "clock";
+      rasterContext.clearRect(0, 0, MATRIX_WIDTH, MATRIX_HEIGHT);
+      renderDashboardPreview();
     }
   }
-}
-
-function drawText(ctx, text, x, y, size = 8, color = "#00ff40") {
-  ctx.fillStyle = color;
-  ctx.font = `${size}px monospace`;
-  ctx.textBaseline = "top";
-  ctx.fillText(String(text), x, y, 64 - x);
-}
-
-function drawLogo(ctx, x, y) {
-  if (!logo.complete || !logo.naturalWidth) return;
-  ctx.drawImage(tintedLogo, x, y);
-}
-
-function drawCounter(ctx, source, count) {
-  if (source === "members") {
-    drawLogo(ctx, 4, 2);
-  } else {
-    ctx.fillStyle = "#00ff40";
-    ctx.font = "13px monospace";
-    ctx.textBaseline = "top";
-    ctx.fillText("♪", 5, 1);
-  }
-
-  ctx.fillStyle = "#005020";
-  ctx.fillRect(21, 2, 1, 11);
-
-  const formattedCount = String(count).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-  let fontSize = 16;
-  ctx.textBaseline = "alphabetic";
-  while (fontSize > 6) {
-    ctx.font = `${fontSize}px monospace`;
-    if (ctx.measureText(formattedCount).width <= NUMBER_AREA.right - NUMBER_AREA.left) break;
-    fontSize -= 1;
-  }
-  ctx.font = `${fontSize}px monospace`;
-  ctx.fillStyle = "#00ff40";
-  const metrics = ctx.measureText(formattedCount);
-  const textHeight = metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent;
-  const baseline = (MATRIX_HEIGHT - textHeight) / 2 + metrics.actualBoundingBoxAscent;
-  ctx.textAlign = "center";
-  ctx.fillText(formattedCount, NUMBER_AREA.center, baseline, NUMBER_AREA.right - NUMBER_AREA.left);
-  ctx.textAlign = "start";
-}
-
-function drawTestPattern(ctx) {
-  ["#f44", "#f80", "#ff4", "#0f5", "#0dd", "#48f", "#a4f", "#fff"].forEach(
-    (color, index) => {
-      ctx.fillStyle = color;
-      ctx.fillRect(index * 8, 0, 8, 16);
-    },
-  );
-}
-
-function drawScene(ctx, now) {
-  for (const layer of scene.layers) {
-    const x = Number(layer.x);
-    const y = Number(layer.y);
-    const value = {
-      text: layer.text ?? "",
-      clock: new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }),
-      discord_members: lastCounts.members,
-      discord_online: lastCounts.online,
-      tiktok_followers: lastCounts.tiktok,
-    }[layer.type];
-    if (layer.type === "btc_logo") drawLogo(ctx, x, y);
-    else drawText(ctx, value, x, y, Number(layer.font_size ?? 8), layer.color ?? "#00ff40");
-  }
-}
-
-function drawMatrixPixels(ctx, mode, now, editor = false, scale = 1) {
-  ctx.save();
-  ctx.setTransform(scale, 0, 0, scale, 0, 0);
-  ctx.clearRect(0, 0, MATRIX_WIDTH, MATRIX_HEIGHT);
-  ctx.fillStyle = "#000";
-  ctx.fillRect(0, 0, MATRIX_WIDTH, MATRIX_HEIGHT);
-  if (mode === "off") {
-    ctx.restore();
-    return;
-  }
-  if (mode === "test_pattern") {
-    drawTestPattern(ctx);
-    ctx.restore();
-    return;
-  }
-
-  if (editor) {
-    drawScene(ctx, now);
-    if (scene.layers[selectedLayer]) {
-      const layer = scene.layers[selectedLayer];
-      ctx.strokeStyle = "#fff";
-      ctx.lineWidth = 0.3;
-      ctx.strokeRect(Number(layer.x), Number(layer.y), 8, 7);
-    }
-  } else {
-    const elapsed = (now - previewStarted) / 1000;
-    let active = mode;
-    if (!previewOverride) {
-      if (mode === "both") active = elapsed % 30 < 20 ? "clock" : "members";
-      else if (mode === "all") {
-        const phase = elapsed % 40;
-        active = phase < 20 ? "clock" : phase < 30 ? "members" : "tiktok";
-      }
-    } else {
-      active = previewOverride;
-    }
-    if (active === "clock") {
-      const time = new Date();
-      const text = time.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
-      ctx.font = "13px monospace";
-      ctx.textBaseline = "alphabetic";
-      ctx.textAlign = "center";
-      ctx.fillStyle = "#00ff40";
-      const clockText = time.getSeconds() % 2 ? text.replace(":", " ") : text;
-      const metrics = ctx.measureText(clockText);
-      const baseline = (MATRIX_HEIGHT - metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2 + metrics.actualBoundingBoxAscent;
-      ctx.fillText(clockText, MATRIX_WIDTH / 2, baseline);
-      ctx.textAlign = "start";
-    } else if (active === "members" || active === "tiktok") {
-      drawCounter(ctx, active, previewCount === "----" ? lastCounts[active] : previewCount);
-    } else if (active === "scene") {
-      drawScene(ctx, now);
-    }
-  }
-
-  const animation = $("#animation").value;
-  const speed = Number($("#speed").value);
-  if (animation === "pulse" || animation === "pulse_scan") {
-    ctx.globalAlpha = 0.08 + 0.06 * (0.5 + 0.5 * Math.sin(now / Math.max(100, speed * 7)));
-    ctx.fillStyle = "#00ff40";
-    ctx.fillRect(0, 0, MATRIX_WIDTH, MATRIX_HEIGHT);
-    ctx.globalAlpha = 1;
-  }
-  if (animation === "scan" || animation === "pulse_scan") {
-    const scanX = ((now / speed) % 64) | 0;
-    ctx.fillStyle = "rgba(140,255,170,.35)";
-    ctx.fillRect(scanX, 0, 1, MATRIX_HEIGHT);
-  }
-  ctx.restore();
-}
-
-function drawDotMatrix(ctx, width, height) {
-  const { data } = rasterContext.getImageData(0, 0, MATRIX_WIDTH, MATRIX_HEIGHT);
-  const pitchX = width / MATRIX_WIDTH;
-  const pitchY = height / MATRIX_HEIGHT;
-  const radius = Math.min(pitchX, pitchY) * 0.34;
-  ctx.fillStyle = "#050a07";
-  ctx.fillRect(0, 0, width, height);
-  for (let y = 0; y < MATRIX_HEIGHT; y += 1) {
-    for (let x = 0; x < MATRIX_WIDTH; x += 1) {
-      const offset = (y * MATRIX_WIDTH + x) * 4;
-      const red = data[offset];
-      const green = data[offset + 1];
-      const blue = data[offset + 2];
-      const isLit = red + green + blue > 45;
-      ctx.beginPath();
-      ctx.arc((x + 0.5) * pitchX, (y + 0.5) * pitchY, radius, 0, Math.PI * 2);
-      ctx.fillStyle = isLit ? `rgb(${red} ${green} ${blue})` : "#132019";
-      ctx.fill();
-      ctx.strokeStyle = isLit ? "#356b43" : "#1d3023";
-      ctx.lineWidth = Math.max(0.65, radius * 0.15);
-      ctx.stroke();
-    }
-  }
-}
-
-function drawMatrix(ctx, mode, now, editor = false) {
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-  if ($("#preview-style").value === "dots") {
-    drawMatrixPixels(rasterContext, mode, now, editor);
-    drawDotMatrix(ctx, ctx.canvas.width, ctx.canvas.height);
-  } else {
-    drawMatrixPixels(smoothContext, mode, now, editor, PIXEL_SCALE);
-    ctx.drawImage(smoothCanvas, 0, 0, ctx.canvas.width, ctx.canvas.height);
-  }
-  ctx.restore();
-}
-
-function animate(now) {
-  const mode = $("#display-mode").value;
-  $("#preview-mode").textContent = `Mode ${displayNames[mode]} · 64×16`;
-  drawMatrix(context, mode, now);
-  drawMatrix(sceneContext, "scene", now, true);
-  animationFrame = requestAnimationFrame(animate);
 }
 
 function refreshLayerList() {
@@ -449,6 +343,7 @@ function refreshLayerList() {
 function selectLayer(index) {
   selectedLayer = index;
   refreshLayerList();
+  renderEditorPreview();
 }
 
 function syncLayerProperties() {
@@ -500,9 +395,6 @@ function panelOptions() {
 
 async function startPanel(options = panelOptions()) {
   try {
-    previewOverride = null;
-    previewSource = null;
-    previewStarted = performance.now();
     await invoke("start_panel", options);
     setStatus("Démarrage…", "connecting");
   } catch (error) {
@@ -537,10 +429,11 @@ function bindEvents() {
   $("#speed").addEventListener("input", (event) => {
     $("#speed-value").textContent = `${event.target.value} ms`;
   });
-  $("#display-mode").addEventListener("change", () => {
-    previewOverride = null;
-    previewStarted = performance.now();
+  $("#display-mode").addEventListener("change", (event) => {
+    const mode = event.target.value;
+    $("#preview-mode").textContent = `Mode ${displayNames[mode] ?? mode} · 64×16`;
   });
+  $("#preview-style").addEventListener("change", () => renderDashboardPreview());
   $("#reconnect-button").addEventListener("click", async () => {
     if (processState.running && processState.kind === "display") {
       reconnectConfig = panelOptions();
@@ -568,24 +461,35 @@ function bindEvents() {
     if (type === "text") layer.text = "BTC";
     scene.layers.push(layer);
     selectLayer(scene.layers.length - 1);
+    scheduleSceneRender();
   });
   $("#remove-layer").addEventListener("click", () => {
     if (selectedLayer < 0 || !scene.layers.length) return;
     scene.layers.splice(selectedLayer, 1);
     selectedLayer = scene.layers.length ? Math.min(selectedLayer, scene.layers.length - 1) : -1;
     refreshLayerList();
+    scheduleSceneRender();
   });
   $("#layer-text").addEventListener("input", (event) => {
     const layer = scene.layers[selectedLayer];
-    if (layer?.type === "text") layer.text = event.target.value.slice(0, 40);
+    if (layer?.type === "text") {
+      layer.text = event.target.value.slice(0, 40);
+      scheduleSceneRender();
+    }
   });
   $("#layer-color").addEventListener("input", (event) => {
     const layer = scene.layers[selectedLayer];
-    if (layer && layer.type !== "btc_logo") layer.color = event.target.value;
+    if (layer && layer.type !== "btc_logo") {
+      layer.color = event.target.value;
+      scheduleSceneRender();
+    }
   });
   $("#font-size").addEventListener("input", (event) => {
     $("#font-size-value").textContent = `${event.target.value} px`;
-    if (scene.layers[selectedLayer]) scene.layers[selectedLayer].font_size = Number(event.target.value);
+    if (scene.layers[selectedLayer]) {
+      scene.layers[selectedLayer].font_size = Number(event.target.value);
+      scheduleSceneRender();
+    }
   });
   sceneCanvas.addEventListener("pointerdown", (event) => {
     if (!scene.layers.length) return;
@@ -595,6 +499,7 @@ function bindEvents() {
     drag = { point, x: Number(layer.x), y: Number(layer.y) };
     sceneCanvas.setPointerCapture(event.pointerId);
     refreshLayerList();
+    renderEditorPreview();
   });
   sceneCanvas.addEventListener("pointermove", (event) => {
     if (!drag) return;
@@ -603,6 +508,7 @@ function bindEvents() {
     layer.x = Math.max(0, Math.min(63, drag.x + point.x - drag.point.x));
     layer.y = Math.max(0, Math.min(15, drag.y + point.y - drag.point.y));
     refreshLayerList();
+    scheduleSceneRender();
   });
   sceneCanvas.addEventListener("pointerup", () => { drag = null; });
   sceneCanvas.addEventListener("pointercancel", () => { drag = null; });
@@ -612,6 +518,9 @@ async function init() {
   enhanceDropdowns();
   bindEvents();
   refreshLayerList();
+  renderDashboardPreview();
+  renderEditorPreview();
+
   if (!window.__TAURI_INTERNALS__) {
     for (const button of document.querySelectorAll(
       "#start-button, #stop-button, #reconnect-button, [data-action], #orientation-button, #save-scene",
@@ -619,7 +528,6 @@ async function init() {
       button.disabled = true;
     }
     log("Aperçu navigateur uniquement — les commandes du panneau sont désactivées.");
-    animationFrame = requestAnimationFrame(animate);
     return;
   }
   try {
@@ -627,6 +535,8 @@ async function init() {
     if (!scene.layers.length) selectedLayer = -1;
     else selectedLayer = Math.min(selectedLayer, scene.layers.length - 1);
     refreshLayerList();
+    scheduleSceneRender();
+
     const state = await invoke("get_process_state");
     if (state.running) setStatus("En cours", "online");
     updateProcessState(state);
@@ -650,8 +560,6 @@ async function init() {
       log(`Le processus panneau s’est arrêté (code ${event.payload.exitCode}).`, "error");
     }
   });
-  animationFrame = requestAnimationFrame(animate);
 }
 
-window.addEventListener("beforeunload", () => cancelAnimationFrame(animationFrame));
 init();

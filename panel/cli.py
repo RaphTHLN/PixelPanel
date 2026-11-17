@@ -2,6 +2,10 @@
 
 import argparse
 import asyncio
+import io
+import json
+import sys
+from datetime import datetime
 from pathlib import Path
 
 from panel.ble import execute_panel_action
@@ -12,7 +16,12 @@ from panel.config import (
     logger,
 )
 from panel.loop import run_display_loop
-from panel.render import load_scene
+from panel.render import (
+    create_image_animation,
+    image_to_base64_png,
+    load_scene,
+    render_scene,
+)
 
 
 def parse_brightness(value: str) -> int:
@@ -96,6 +105,27 @@ def build_parser() -> argparse.ArgumentParser:
         default=0,
         help="Valeur d’orientation du panneau (0 à 3).",
     )
+    parser.add_argument(
+        "--preview-stream",
+        action="store_true",
+        help="Diffuse les images rendues sous forme d’événements @@EVENT frame.",
+    )
+    parser.add_argument(
+        "--render-once",
+        action="store_true",
+        help="Génère un rendu ponctuel d’une scène sans connexion BLE.",
+    )
+    parser.add_argument(
+        "--scene-json",
+        type=str,
+        help="Contenu JSON des calques utilisé avec --render-once.",
+    )
+    parser.add_argument(
+        "--format",
+        choices=("base64", "png", "gif"),
+        default="base64",
+        help="Format de sortie pour --render-once (défaut : base64).",
+    )
     return parser
 
 
@@ -151,6 +181,47 @@ def handle_action_arg(
     raise SystemExit(0)
 
 
+def handle_render_once(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> None:
+    """Génère un rendu ponctuel d'une scène et l'envoie sur stdout sans BLE."""
+    layers = None
+    if args.scene_json:
+        try:
+            doc = json.loads(args.scene_json)
+            layers = doc.get("layers", doc) if isinstance(doc, dict) else doc
+        except json.JSONDecodeError as err:
+            parser.error(f"JSON invalide dans --scene-json : {err}")
+    elif args.scene_file:
+        try:
+            layers = load_scene(args.scene_file)
+        except ValueError as err:
+            parser.error(str(err))
+    if not layers:
+        parser.error("--render-once nécessite --scene-json ou --scene-file")
+
+    values = {
+        "clock": datetime.now().strftime("%H:%M"),
+        "discord_members": "12 450",
+        "discord_online": "1 320",
+        "tiktok_followers": "85 200",
+    }
+    image = render_scene(layers, values)
+    if args.format == "base64":
+        sys.stdout.write(image_to_base64_png(image) + "\n")
+    elif args.format == "png":
+        out = io.BytesIO()
+        image.save(out, format="PNG")
+        sys.stdout.buffer.write(out.getvalue())
+    elif args.format == "gif":
+        gif_hex = create_image_animation(
+            image, args.animation_style, args.animation_speed_ms
+        )
+        sys.stdout.buffer.write(bytes.fromhex(gif_hex))
+    sys.stdout.flush()
+    raise SystemExit(0)
+
+
 def resolve_scene_layers(
     parser: argparse.ArgumentParser,
     display_mode: str,
@@ -173,6 +244,10 @@ def main(argv: list[str] | None = None) -> None:
     """Point d'entrée principal de l'application en ligne de commande."""
     parser = build_parser()
     arguments = parser.parse_args(argv)
+
+    if arguments.render_once:
+        handle_render_once(parser, arguments)
+
     if not PANEL_MAC:
         parser.error("adresse BLE non configurée; définissez PANEL_MAC dans .env")
     if arguments.action is not None:
@@ -191,6 +266,7 @@ def main(argv: list[str] | None = None) -> None:
                 scene_layers,
                 arguments.animation_style,
                 arguments.animation_speed_ms,
+                preview_stream=arguments.preview_stream,
             )
         )
     except KeyboardInterrupt:

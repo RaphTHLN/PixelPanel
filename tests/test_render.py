@@ -1,6 +1,8 @@
 """Tests pour le module panel.render."""
 
+import base64
 import io
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -12,7 +14,10 @@ from panel.render import (
     create_member_image,
     create_test_pattern_hex,
     create_test_pattern_image,
+    generate_animation_frames,
+    image_to_base64_png,
     load_scene,
+    render_clock_image,
     render_scene,
     tinted_logo,
 )
@@ -37,6 +42,35 @@ def test_tinted_logo_dimensions_and_mode() -> None:
     assert isinstance(logo, Image.Image)
     assert logo.mode == "RGBA"
     assert logo.width <= 12 and logo.height <= 12
+
+
+def test_generate_animation_frames() -> None:
+    """generate_animation_frames découpe l'animation selon le style choisi."""
+    base = Image.new("RGB", (64, 16), "black")
+    frames_pulse = generate_animation_frames(base, "pulse_scan")
+    assert len(frames_pulse) == 8
+    frames_static = generate_animation_frames(base, "static")
+    assert len(frames_static) == 1
+    with pytest.raises(ValueError, match="Style d’animation inconnu"):
+        generate_animation_frames(base, "invalide")
+
+
+def test_image_to_base64_png() -> None:
+    """image_to_base64_png produit une chaîne base64 PNG décodable."""
+    base = Image.new("RGB", (64, 16), "red")
+    b64 = image_to_base64_png(base)
+    raw = base64.b64decode(b64)
+    recovered = Image.open(io.BytesIO(raw))
+    assert recovered.size == (64, 16)
+    assert recovered.format == "PNG"
+
+
+def test_render_clock_image() -> None:
+    """render_clock_image produit une image 64×16 contenant l'heure."""
+    img = render_clock_image(datetime(2026, 1, 1, 14, 30))
+    assert isinstance(img, Image.Image)
+    assert img.size == (64, 16)
+    assert img.mode == "RGB"
 
 
 def test_create_image_animation_frames_and_duration() -> None:

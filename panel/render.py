@@ -1,5 +1,6 @@
 """Rendu graphique Pillow pour la matrice 64×16 du panneau iPixel Color."""
 
+import base64
 import functools
 import io
 import json
@@ -41,6 +42,30 @@ def image_to_hex(image: Image.Image, format: str = "PNG") -> str:
     output = io.BytesIO()
     image.save(output, format=format)
     return output.getvalue().hex()
+
+
+def image_to_base64_png(image: Image.Image) -> str:
+    """Encode une image PIL en chaîne PNG base64."""
+    output = io.BytesIO()
+    image.save(output, format="PNG")
+    return base64.b64encode(output.getvalue()).decode("ascii")
+
+
+def render_clock_image(now: datetime | None = None) -> Image.Image:
+    """Génère l'image 64×16 de l'horloge avec la police Unifont."""
+    if now is None:
+        now = datetime.now()
+    image = Image.new("RGB", (DISPLAY_WIDTH, DISPLAY_HEIGHT), "black")
+    draw = ImageDraw.Draw(image)
+    time_str = now.strftime("%H:%M")
+    font = get_font(13)
+    bbox = draw.textbbox((0, 0), time_str, font=font)
+    text_width = bbox[2] - bbox[0]
+    text_height = bbox[3] - bbox[1]
+    x = (DISPLAY_WIDTH - text_width) // 2 - bbox[0]
+    y = (DISPLAY_HEIGHT - text_height) // 2 - bbox[1]
+    draw.text((x, y), time_str, font=font, fill="#00ff40")
+    return image
 
 
 def create_member_image(
@@ -90,14 +115,12 @@ def create_member_image(
     return image
 
 
-def create_image_animation(
-    image: Image.Image, style: str = "pulse_scan", frame_duration_ms: int = 120
-) -> str:
-    """Anime une image avec une pulsation et/ou un balayage lumineux."""
+def generate_animation_frames(
+    image: Image.Image, style: str = "pulse_scan"
+) -> list[Image.Image]:
+    """Génère la liste des images successives d'une animation."""
     if style not in ANIMATION_STYLES:
         raise ValueError(f"Style d’animation inconnu : {style}")
-    if not 40 <= frame_duration_ms <= 1000:
-        raise ValueError("La durée d’image doit être comprise entre 40 et 1000 ms")
 
     frames: list[Image.Image] = []
     levels = (
@@ -118,7 +141,17 @@ def create_image_animation(
                 fill="#005020",
             )
         frames.append(frame)
+    return frames
 
+
+def create_image_animation(
+    image: Image.Image, style: str = "pulse_scan", frame_duration_ms: int = 120
+) -> str:
+    """Anime une image avec une pulsation et/ou un balayage lumineux."""
+    if not 40 <= frame_duration_ms <= 1000:
+        raise ValueError("La durée d’image doit être comprise entre 40 et 1000 ms")
+
+    frames = generate_animation_frames(image, style)
     output = io.BytesIO()
     frames[0].save(
         output,

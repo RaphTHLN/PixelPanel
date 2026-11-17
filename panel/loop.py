@@ -21,8 +21,11 @@ from panel.config import (
 )
 from panel.events import emit
 from panel.render import (
-    create_counter_animation,
     create_image_animation,
+    create_member_image,
+    generate_animation_frames,
+    image_to_base64_png,
+    render_clock_image,
     render_scene,
 )
 from panel.sources import (
@@ -39,6 +42,7 @@ class DisplayContext:
     connection: PanelConnection
     animation_style: str = "pulse_scan"
     animation_speed_ms: int = 120
+    preview_stream: bool = False
     scene_layers: list[dict[str, object]] | None = None
     cached_count: int | None = None
     cached_presence_count: int | None = None
@@ -122,6 +126,9 @@ async def refresh_tiktok(ctx: DisplayContext) -> int | None:
 async def show_clock(ctx: DisplayContext) -> None:
     """Affiche le mode horloge native du panneau."""
     emit("show", scene="clock")
+    if ctx.preview_stream:
+        clock_img = render_clock_image()
+        emit("frame", scene="clock", image=image_to_base64_png(clock_img))
     logger.info("Affichage de l’horloge.")
     await ctx.connection.run(
         lambda: ctx.connection.client.set_clock_mode(
@@ -137,9 +144,21 @@ async def show_counter(
     """Envoie l’animation GIF du compteur au panneau."""
     source = "Discord" if platform == "members" else "TikTok"
     emit("show", scene=platform, value=str(count))
+    base_img = create_member_image(count, platform)
+    if ctx.preview_stream:
+        frames = generate_animation_frames(base_img, ctx.animation_style)
+        frames_b64 = [image_to_base64_png(f) for f in frames]
+        emit(
+            "frame",
+            scene=platform,
+            value=str(count),
+            image=frames_b64[0],
+            frames=frames_b64,
+            duration_ms=ctx.animation_speed_ms,
+        )
     logger.info("Affichage du compteur %s: %s.", source, count)
-    gif_hex = create_counter_animation(
-        count, platform, ctx.animation_style, ctx.animation_speed_ms
+    gif_hex = create_image_animation(
+        base_img, ctx.animation_style, ctx.animation_speed_ms
     )
     await ctx.connection.run(
         lambda: ctx.connection.client.send_image_hex(
@@ -199,10 +218,20 @@ async def step_scene(ctx: DisplayContext) -> None:
         "tiktok_followers": fmt(ctx.cached_tiktok_count),
     }
     scene_image = render_scene(ctx.scene_layers, values)
+    emit("show", scene="scene")
+    if ctx.preview_stream:
+        frames = generate_animation_frames(scene_image, ctx.animation_style)
+        frames_b64 = [image_to_base64_png(f) for f in frames]
+        emit(
+            "frame",
+            scene="scene",
+            image=frames_b64[0],
+            frames=frames_b64,
+            duration_ms=ctx.animation_speed_ms,
+        )
     scene_gif = create_image_animation(
         scene_image, ctx.animation_style, ctx.animation_speed_ms
     )
-    emit("show", scene="scene")
     logger.info("Affichage de la scène personnalisée.")
     await ctx.connection.run(
         lambda: ctx.connection.client.send_image_hex(
@@ -265,6 +294,7 @@ async def run_display_loop(
     animation_style: str = "pulse_scan",
     animation_speed_ms: int = 120,
     mac: str = PANEL_MAC,
+    preview_stream: bool = False,
 ) -> None:
     """Boucle principale jouant les étapes du mode choisi."""
     connection = PanelConnection(mac=mac, brightness=brightness)
@@ -273,6 +303,7 @@ async def run_display_loop(
         animation_style=animation_style,
         animation_speed_ms=animation_speed_ms,
         scene_layers=scene_layers,
+        preview_stream=preview_stream,
     )
     pipeline = build_pipeline(display_mode, scene_layers)
     try:

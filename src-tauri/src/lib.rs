@@ -266,6 +266,45 @@ fn save_scene(scene: Value) -> Result<(), String> {
 }
 
 #[tauri::command(rename_all = "camelCase")]
+fn render_scene_preview(scene: Value) -> Result<String, String> {
+    validate_scene(&scene)?;
+    let project = project_dir();
+    let python = project.join("venv/bin/python");
+    let script = project.join("panel.py");
+    if !python.is_file() {
+        return Err(format!("Python du venv introuvable : {}", python.display()));
+    }
+    if !script.is_file() {
+        return Err(format!("Script du panneau introuvable : {}", script.display()));
+    }
+
+    let scene_str = serde_json::to_string(&scene)
+        .map_err(|error| format!("Erreur d’encodage JSON : {error}"))?;
+
+    let output = Command::new(&python)
+        .arg("-u")
+        .arg(&script)
+        .arg("--render-once")
+        .arg("--format")
+        .arg("base64")
+        .arg("--scene-json")
+        .arg(&scene_str)
+        .current_dir(&project)
+        .output()
+        .map_err(|error| format!("Impossible d’exécuter Python : {error}"))?;
+
+    if !output.status.success() {
+        let err_msg = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("Erreur lors du rendu : {err_msg}"));
+    }
+
+    let b64 = String::from_utf8(output.stdout)
+        .map_err(|error| format!("Sortie base64 non UTF-8 : {error}"))?;
+
+    Ok(b64.trim().to_string())
+}
+
+#[tauri::command(rename_all = "camelCase")]
 fn start_panel(
     app: AppHandle,
     state: State<'_, BackendState>,
@@ -303,6 +342,7 @@ fn start_panel(
         animation_style,
         "--animation-speed-ms".to_string(),
         animation_speed_ms.to_string(),
+        "--preview-stream".to_string(),
     ];
     if arguments[1] == "scene" {
         arguments.extend([
@@ -405,6 +445,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_scene,
             save_scene,
+            render_scene_preview,
             start_panel,
             run_panel_action,
             stop_panel,
