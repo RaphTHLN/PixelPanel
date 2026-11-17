@@ -21,6 +21,7 @@ from panel.config import (
     TIKTOK_URL,
     TIKTOK_USERNAME,
 )
+from panel.events import EVENT_PREFIX, emit
 from panel.loop import DisplayContext, DisplayStep, build_pipeline, run_display_loop
 from panel.render import (
     create_counter_animation,
@@ -64,6 +65,7 @@ __all__ = [
     "DiscordRateLimitedError",
     "DisplayContext",
     "DisplayStep",
+    "EVENT_PREFIX",
     "PanelConnection",
     "TikTokStateParser",
     "build_pipeline",
@@ -72,6 +74,7 @@ __all__ = [
     "create_member_image",
     "create_test_pattern_hex",
     "create_test_pattern_image",
+    "emit",
     "execute_panel_action",
     "fetch_member_count",
     "fetch_tiktok_follower_count",

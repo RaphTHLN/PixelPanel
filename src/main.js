@@ -198,43 +198,46 @@ function updateProcessState(state) {
   }
 }
 
-function updatePreviewFromLog(line) {
-  const lower = line.toLowerCase();
-  if (lower.includes("connecting to ") || lower.includes("connexion ble")) {
-    setStatus("Connexion…", "connecting");
-  } else if (lower.includes("connected to ") || lower.includes("panneau connecté.")) {
-    setStatus("Connecté", "online");
-  } else if (lower.includes("nouvelle tentative ble")) {
-    setStatus("Reconnexion…", "connecting");
-  } else if (lower.includes("ble device disconnected")) {
-    setStatus("Déconnecté", "offline");
-  }
-
-  const discord = line.match(/Discord: ([\d ]+) membres approximatifs, ([\d ]+) présents/);
-  if (discord) {
-    lastCounts.members = discord[1].trim();
-    lastCounts.online = discord[2].trim();
-    $("#members-stat").textContent = lastCounts.members;
-    $("#online-stat").textContent = lastCounts.online;
-  }
-  const tiktok = line.match(/TikTok @[^:]+ : ([\d ]+) abonnés/);
-  if (tiktok) {
-    lastCounts.tiktok = tiktok[1].trim();
-    $("#tiktok-stat").textContent = lastCounts.tiktok;
-  }
-  for (const [platform, label] of [["members", "Discord"], ["tiktok", "TikTok"]]) {
-    const marker = `Affichage du compteur ${label}: `;
-    if (line.includes(marker)) {
-      previewSource = platform;
-      previewCount = line.split(marker)[1].trim().replace(/\.$/, "");
+function handlePanelEvent(payload) {
+  if (!payload || typeof payload !== "object") return;
+  const { event } = payload;
+  if (event === "status") {
+    const statusMap = {
+      connecting: ["Connexion…", "connecting"],
+      connected: ["Connecté", "online"],
+      reconnecting: ["Reconnexion…", "connecting"],
+      offline: ["Déconnecté", "offline"],
+    };
+    const [label, tone] = statusMap[payload.state] || ["Hors ligne", "offline"];
+    setStatus(label, tone);
+  } else if (event === "counts") {
+    if (payload.members !== undefined) {
+      lastCounts.members = payload.members;
+      $("#members-stat").textContent = payload.members;
+    }
+    if (payload.online !== undefined) {
+      lastCounts.online = payload.online;
+      $("#online-stat").textContent = payload.online;
+    }
+    if (payload.tiktok !== undefined) {
+      lastCounts.tiktok = payload.tiktok;
+      $("#tiktok-stat").textContent = payload.tiktok;
+    }
+  } else if (event === "show") {
+    previewSource = payload.scene;
+    if (payload.value !== undefined) {
+      previewCount = payload.value;
+    }
+    previewOverride = previewSource;
+  } else if (event === "action_done") {
+    if (payload.action === "power_off") {
+      previewSource = "off";
+      previewOverride = "off";
+    } else if (payload.action === "power_on") {
+      previewSource = "clock";
+      previewOverride = "clock";
     }
   }
-  if (line.includes("Affichage de l’horloge.")) previewSource = "clock";
-  if (line.includes("Affichage de la scène personnalisée.")) previewSource = "scene";
-  if (line.includes("Affichage du motif de test.")) previewSource = "test_pattern";
-  if (line.includes("Action « power_off » terminée.")) previewSource = "off";
-  if (line.includes("Action « power_on » terminée.")) previewSource = "clock";
-  if (previewSource) previewOverride = previewSource;
 }
 
 function drawText(ctx, text, x, y, size = 8, color = "#00ff40") {
@@ -632,7 +635,9 @@ async function init() {
   }
   await listen("panel-log", (event) => {
     log(event.payload);
-    updatePreviewFromLog(event.payload);
+  });
+  await listen("panel-event", (event) => {
+    handlePanelEvent(event.payload);
   });
   await listen("panel-process", async (event) => {
     updateProcessState(event.payload);

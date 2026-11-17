@@ -6,6 +6,7 @@ from typing import Any, Callable, Coroutine
 from pypixelcolor import AsyncClient
 
 from panel.config import BRIGHTNESS, INITIAL_BACKOFF, MAX_BACKOFF, PANEL_MAC, logger
+from panel.events import emit
 from panel.render import create_test_pattern_hex
 
 
@@ -30,9 +31,11 @@ class PanelConnection:
         """Connecte le client BLE et applique la luminosité par défaut."""
         if self.connected:
             return
+        emit("status", state="connecting")
         logger.info("Connexion BLE à %s...", self.mac)
         await self.client.connect()
         self.connected = True
+        emit("status", state="connected")
         logger.info("Panneau connecté.")
         await self.client.set_brightness(self.brightness)
 
@@ -46,6 +49,7 @@ class PanelConnection:
             logger.warning("Déconnexion BLE: %s", error)
         finally:
             self.connected = False
+            emit("status", state="offline")
 
     async def run(
         self,
@@ -63,6 +67,7 @@ class PanelConnection:
                 logger.error("%s impossible: %s", description, error)
                 await self.disconnect()
                 self.client = AsyncClient(self.mac)
+                emit("status", state="reconnecting")
                 logger.warning("Nouvelle tentative BLE dans %s s.", delay)
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, self.max_backoff)
@@ -82,6 +87,7 @@ class PanelConnection:
             await self.client.set_orientation(orientation)
         elif action == "test_pattern":
             logger.info("Affichage du motif de test.")
+            emit("show", scene="test_pattern")
             await self.client.send_image_hex(
                 hex_string=create_test_pattern_hex(),
                 file_extension=".png",
@@ -99,11 +105,14 @@ class PanelConnection:
         """Exécute une commande matérielle ponctuelle."""
         self.brightness = brightness
         try:
+            emit("status", state="connecting")
             logger.info("Connexion BLE pour l’action « %s ».", action)
             await self.client.connect()
             self.connected = True
+            emit("status", state="connected")
             logger.info("Panneau connecté.")
             await self._dispatch_action(action, brightness, orientation)
+            emit("action_done", action=action)
             logger.info("Action « %s » terminée.", action)
         finally:
             if self.connected:
@@ -113,6 +122,7 @@ class PanelConnection:
                     logger.warning("Déconnexion après commande : %s", error)
                 finally:
                     self.connected = False
+                    emit("status", state="offline")
 
 
 async def execute_panel_action(

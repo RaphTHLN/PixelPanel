@@ -110,12 +110,28 @@ fn emit_process(app: &AppHandle, running: bool, kind: Option<String>, exit_code:
     );
 }
 
+const EVENT_PREFIX: &str = "@@EVENT ";
+
 fn forward_output<R: Read + Send + 'static>(app: AppHandle, stream: R) {
     std::thread::spawn(move || {
         for line in BufReader::new(stream).lines() {
             match line {
                 Ok(line) => {
-                    let _ = app.emit("panel-log", line);
+                    if let Some(payload_str) = line.strip_prefix(EVENT_PREFIX) {
+                        match serde_json::from_str::<Value>(payload_str) {
+                            Ok(payload) => {
+                                let _ = app.emit("panel-event", payload);
+                            }
+                            Err(error) => {
+                                let _ = app.emit(
+                                    "panel-log",
+                                    format!("Erreur JSON événement ({error}) : {line}"),
+                                );
+                            }
+                        }
+                    } else {
+                        let _ = app.emit("panel-log", line);
+                    }
                 }
                 Err(error) => {
                     let _ = app.emit(

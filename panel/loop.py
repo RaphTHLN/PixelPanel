@@ -19,6 +19,7 @@ from panel.config import (
     TIKTOK_USERNAME,
     logger,
 )
+from panel.events import emit
 from panel.render import (
     create_counter_animation,
     create_image_animation,
@@ -71,15 +72,15 @@ async def refresh_discord(ctx: DisplayContext) -> int | None:
         ctx.cached_count, ctx.cached_presence_count = await asyncio.to_thread(
             fetch_member_count
         )
-        logger.info(
-            "Discord: %s membres approximatifs, %s présents.",
-            f"{ctx.cached_count:,}".replace(",", " "),
-            (
-                f"{ctx.cached_presence_count:,}".replace(",", " ")
-                if ctx.cached_presence_count is not None
-                else "présence inconnue"
-            ),
+        mem = f"{ctx.cached_count:,}".replace(",", " ")
+        pres = (
+            f"{ctx.cached_presence_count:,}".replace(",", " ")
+            if ctx.cached_presence_count is not None
+            else "présence inconnue"
         )
+        logger.info("Discord: %s membres approximatifs, %s présents.", mem, pres)
+        online_str = pres if ctx.cached_presence_count is not None else "----"
+        emit("counts", members=mem, online=online_str)
     except DiscordRateLimitedError as error:
         logger.warning(
             "Discord limite les requêtes; conservation du compteur connu."
@@ -107,11 +108,9 @@ async def refresh_tiktok(ctx: DisplayContext) -> int | None:
         ctx.cached_tiktok_count = await asyncio.to_thread(
             fetch_tiktok_follower_count
         )
-        logger.info(
-            "TikTok @%s : %s abonnés.",
-            TIKTOK_USERNAME,
-            f"{ctx.cached_tiktok_count:,}".replace(",", " "),
-        )
+        tiktok_str = f"{ctx.cached_tiktok_count:,}".replace(",", " ")
+        logger.info("TikTok @%s : %s abonnés.", TIKTOK_USERNAME, tiktok_str)
+        emit("counts", tiktok=tiktok_str)
     except (requests.RequestException, ValueError, TypeError) as error:
         logger.warning(
             "Échec de la mise à jour TikTok (%s); conservation de la dernière valeur connue.",
@@ -122,6 +121,7 @@ async def refresh_tiktok(ctx: DisplayContext) -> int | None:
 
 async def show_clock(ctx: DisplayContext) -> None:
     """Affiche le mode horloge native du panneau."""
+    emit("show", scene="clock")
     logger.info("Affichage de l’horloge.")
     await ctx.connection.run(
         lambda: ctx.connection.client.set_clock_mode(
@@ -136,6 +136,7 @@ async def show_counter(
 ) -> None:
     """Envoie l’animation GIF du compteur au panneau."""
     source = "Discord" if platform == "members" else "TikTok"
+    emit("show", scene=platform, value=str(count))
     logger.info("Affichage du compteur %s: %s.", source, count)
     gif_hex = create_counter_animation(
         count, platform, ctx.animation_style, ctx.animation_speed_ms
@@ -190,28 +191,18 @@ async def step_scene(ctx: DisplayContext) -> None:
         raise ValueError("Aucun calque défini pour la scène personnalisée.")
     await refresh_discord(ctx)
     await refresh_tiktok(ctx)
+    fmt = lambda n: f"{n:,}".replace(",", " ") if n is not None else "----"
     values = {
         "clock": datetime.now().strftime("%H:%M"),
-        "discord_members": (
-            f"{ctx.cached_count:,}".replace(",", " ")
-            if ctx.cached_count is not None
-            else "----"
-        ),
-        "discord_online": (
-            f"{ctx.cached_presence_count:,}".replace(",", " ")
-            if ctx.cached_presence_count is not None
-            else "----"
-        ),
-        "tiktok_followers": (
-            f"{ctx.cached_tiktok_count:,}".replace(",", " ")
-            if ctx.cached_tiktok_count is not None
-            else "----"
-        ),
+        "discord_members": fmt(ctx.cached_count),
+        "discord_online": fmt(ctx.cached_presence_count),
+        "tiktok_followers": fmt(ctx.cached_tiktok_count),
     }
     scene_image = render_scene(ctx.scene_layers, values)
     scene_gif = create_image_animation(
         scene_image, ctx.animation_style, ctx.animation_speed_ms
     )
+    emit("show", scene="scene")
     logger.info("Affichage de la scène personnalisée.")
     await ctx.connection.run(
         lambda: ctx.connection.client.send_image_hex(
