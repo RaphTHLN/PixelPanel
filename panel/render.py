@@ -18,6 +18,7 @@ from panel.config import (
     LOGO_PATH,
     SCENE_LAYER_TYPES,
 )
+from panel.schema import validate_scene_dict, validate_scene_layers
 
 
 @functools.lru_cache(maxsize=32)
@@ -180,49 +181,27 @@ def render_scene(
     layers: list[dict[str, object]], values: dict[str, str]
 ) -> Image.Image:
     """Rend des calques de scène en image à la résolution native du panneau."""
+    validate_scene_layers(layers)
     image = Image.new("RGB", (DISPLAY_WIDTH, DISPLAY_HEIGHT), "black")
     draw = ImageDraw.Draw(image)
-    for index, layer in enumerate(layers):
-        if not isinstance(layer, dict):
-            raise ValueError(f"Le calque {index + 1} doit être un objet")
-        layer_type = layer.get("type")
-        if layer_type not in SCENE_LAYER_TYPES:
-            raise ValueError(f"Type de calque inconnu : {layer_type}")
-        x, y = layer.get("x"), layer.get("y")
-        if (
-            not isinstance(x, int)
-            or isinstance(x, bool)
-            or not isinstance(y, int)
-            or isinstance(y, bool)
-            or not (0 <= x < DISPLAY_WIDTH and 0 <= y < DISPLAY_HEIGHT)
-        ):
-            raise ValueError(f"Position invalide pour le calque {index + 1}")
+    for layer in layers:
+        layer_type = layer["type"]
+        x, y = int(layer["x"]), int(layer["y"])
 
         if layer_type == "btc_logo":
             green_logo = tinted_logo((19, 13))
             image.paste(green_logo, (x, y), green_logo)
             continue
 
-        color = layer.get("color", "#00ff40")
-        if not isinstance(color, str):
-            raise ValueError(f"Couleur invalide pour le calque {index + 1}")
-        try:
-            ImageColor.getrgb(color)
-        except ValueError as error:
-            raise ValueError(f"Couleur invalide pour le calque {index + 1}") from error
-
+        color = str(layer.get("color", "#00ff40"))
         if layer_type == "text":
-            text = layer.get("text", "")
+            text = str(layer.get("text", ""))
         elif layer_type == "clock":
             text = values.get("clock", datetime.now().strftime("%H:%M"))
         else:
             text = values.get(layer_type, "----")
-        if not isinstance(text, str):
-            text = str(text)
 
-        font_size = layer.get("font_size", 8)
-        if not isinstance(font_size, int) or not 4 <= font_size <= 16:
-            raise ValueError(f"Taille de police invalide pour le calque {index + 1}")
+        font_size = int(layer.get("font_size", 8))
         font = get_font(font_size)
         draw.text((x, y), text, font=font, fill=color)
     return image
@@ -234,11 +213,8 @@ def load_scene(path: Path) -> list[dict[str, object]]:
         document = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise ValueError(f"Impossible de lire la scène {path}: {error}") from error
-    if not isinstance(document, dict) or not isinstance(document.get("layers"), list):
-        raise ValueError("La scène doit contenir une liste « layers »")
-    layers = document["layers"]
-    render_scene(layers, {})
-    return layers
+    validate_scene_dict(document)
+    return document["layers"]
 
 
 def create_test_pattern_image() -> Image.Image:

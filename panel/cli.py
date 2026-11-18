@@ -22,6 +22,7 @@ from panel.render import (
     load_scene,
     render_scene,
 )
+from panel.schema import validate_scene_dict
 
 
 def parse_brightness(value: str) -> int:
@@ -116,6 +117,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Génère un rendu ponctuel d’une scène sans connexion BLE.",
     )
     parser.add_argument(
+        "--validate-scene",
+        action="store_true",
+        help="Valide une scène JSON avec le schéma sans connexion BLE.",
+    )
+    parser.add_argument(
         "--scene-json",
         type=str,
         help="Contenu JSON des calques utilisé avec --render-once.",
@@ -179,6 +185,33 @@ def handle_action_arg(
     except KeyboardInterrupt:
         logger.info("Commande panneau interrompue.")
     raise SystemExit(0)
+
+
+def handle_validate_scene(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> None:
+    """Valide une scène JSON avec jsonschema et renvoie le code 0 ou 1."""
+    content = None
+    if args.scene_json:
+        content = args.scene_json
+    elif args.scene_file:
+        try:
+            content = args.scene_file.read_text(encoding="utf-8")
+        except OSError as err:
+            sys.stderr.write(f"Impossible de lire le fichier de scène : {err}\n")
+            raise SystemExit(1)
+
+    if not content:
+        parser.error("--validate-scene nécessite --scene-json ou --scene-file")
+
+    try:
+        data = json.loads(content)
+        validate_scene_dict(data)
+        sys.stdout.write("Scène valide.\n")
+        raise SystemExit(0)
+    except (json.JSONDecodeError, ValueError) as err:
+        sys.stderr.write(f"{err}\n")
+        raise SystemExit(1)
 
 
 def handle_render_once(
@@ -247,6 +280,8 @@ def main(argv: list[str] | None = None) -> None:
 
     if arguments.render_once:
         handle_render_once(parser, arguments)
+    if arguments.validate_scene:
+        handle_validate_scene(parser, arguments)
 
     if not PANEL_MAC:
         parser.error("adresse BLE non configurée; définissez PANEL_MAC dans .env")

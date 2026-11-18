@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import sceneSchema from "../schema/scene.schema.json";
 import "./styles.css";
 
 const $ = (selector) => document.querySelector(selector);
@@ -24,6 +25,9 @@ editorRasterCanvas.width = MATRIX_WIDTH;
 editorRasterCanvas.height = MATRIX_HEIGHT;
 const editorRasterContext = editorRasterCanvas.getContext("2d", { willReadFrequently: true });
 
+const schemaLayerTypes = sceneSchema.definitions?.layerTypes?.enum ?? [];
+const schemaAnimationStyles = sceneSchema.definitions?.animationStyles?.enum ?? [];
+
 const displayNames = {
   all: "Tout",
   clock: "Horloge",
@@ -31,6 +35,13 @@ const displayNames = {
   tiktok: "TikTok",
   both: "Horloge et Discord",
   scene: "Scène personnalisée",
+};
+
+const animationStyleNames = {
+  pulse_scan: "Pulsation + balayage",
+  pulse: "Pulsation",
+  scan: "Balayage",
+  static: "Statique",
 };
 
 const layerNames = {
@@ -514,7 +525,32 @@ function bindEvents() {
   sceneCanvas.addEventListener("pointercancel", () => { drag = null; });
 }
 
+function populateSchemaOptions() {
+  const layerSelect = $("#layer-type");
+  if (layerSelect && schemaLayerTypes.length > 0) {
+    layerSelect.replaceChildren();
+    for (const type of schemaLayerTypes) {
+      const option = document.createElement("option");
+      option.value = type;
+      option.textContent = layerNames[type] || type;
+      layerSelect.append(option);
+    }
+  }
+
+  const animSelect = $("#animation");
+  if (animSelect && schemaAnimationStyles.length > 0) {
+    animSelect.replaceChildren();
+    for (const style of schemaAnimationStyles) {
+      const option = document.createElement("option");
+      option.value = style;
+      option.textContent = animationStyleNames[style] || style;
+      animSelect.append(option);
+    }
+  }
+}
+
 async function init() {
+  populateSchemaOptions();
   enhanceDropdowns();
   bindEvents();
   refreshLayerList();

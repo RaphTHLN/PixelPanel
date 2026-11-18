@@ -131,19 +131,19 @@ def test_render_scene_valid() -> None:
 @pytest.mark.parametrize(
     "layer,expected_error",
     [
-        ("pas un dict", "doit être un objet"),
-        ({"type": "invalid_type", "x": 0, "y": 0}, "Type de calque inconnu"),
-        ({"type": "text", "x": -1, "y": 0}, "Position invalide"),
-        ({"type": "text", "x": 64, "y": 0}, "Position invalide"),
-        ({"type": "text", "x": 0, "y": 16}, "Position invalide"),
-        ({"type": "text", "x": True, "y": 0}, "Position invalide"),
-        ({"type": "text", "x": 0, "y": 0, "color": "not-a-color"}, "Couleur invalide"),
-        ({"type": "text", "x": 0, "y": 0, "font_size": 3}, "Taille de police invalide"),
-        ({"type": "text", "x": 0, "y": 0, "font_size": 20}, "Taille de police invalide"),
+        ("pas un dict", "is not of type 'object'"),
+        ({"type": "invalid_type", "x": 0, "y": 0}, "is not one of"),
+        ({"type": "text", "x": -1, "y": 0}, "is less than the minimum of 0"),
+        ({"type": "text", "x": 64, "y": 0}, "is greater than the maximum of 63"),
+        ({"type": "text", "x": 0, "y": 16}, "is greater than the maximum of 15"),
+        ({"type": "text", "x": True, "y": 0}, "is not of type 'integer'"),
+        ({"type": "text", "x": 0, "y": 0, "color": "not-a-color"}, "does not match"),
+        ({"type": "text", "x": 0, "y": 0, "font_size": 3}, "is less than the minimum of 4"),
+        ({"type": "text", "x": 0, "y": 0, "font_size": 20}, "is greater than the maximum of 16"),
     ],
 )
 def test_render_scene_validation_errors(layer: object, expected_error: str) -> None:
-    """render_scene valide strictement les propriétés de chaque calque."""
+    """render_scene valide strictement les propriétés de chaque calque via le schéma."""
     with pytest.raises(ValueError, match=expected_error):
         render_scene([layer], {})  # type: ignore[list-item]
 

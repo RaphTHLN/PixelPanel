@@ -48,15 +48,8 @@ CLOCK_STYLE = 1
 INITIAL_BACKOFF = 2
 MAX_BACKOFF = 60
 FONT_PATH = Path(pypixelcolor.__file__).parent / "fonts/unifont.otf"
-ANIMATION_STYLES = ("pulse_scan", "pulse", "scan", "static")
-SCENE_LAYER_TYPES = (
-    "text",
-    "clock",
-    "discord_members",
-    "discord_online",
-    "tiktok_followers",
-    "btc_logo",
-)
+from panel.schema import ANIMATION_STYLES, SCENE_LAYER_TYPES
+
 DISCORD_URL = f"https://discord.com/api/v10/invites/{INVITE_CODE}?with_counts=true"
 
 logging.basicConfig(

@@ -37,65 +37,60 @@ fn scene_path() -> PathBuf {
     project_dir().join("scene.json")
 }
 
+const MAX_SCENE_JSON_BYTES: usize = 65_536;
+const MAX_SCENE_LAYERS: usize = 50;
+
 fn validate_scene(scene: &Value) -> Result<(), String> {
     let layers = scene
         .get("layers")
         .and_then(Value::as_array)
         .ok_or_else(|| "La scène doit contenir une liste « layers ».".to_string())?;
-    let valid_types = [
-        "text",
-        "clock",
-        "discord_members",
-        "discord_online",
-        "tiktok_followers",
-        "btc_logo",
-    ];
 
-    for (index, layer) in layers.iter().enumerate() {
-        let label = format!("Calque {} : ", index + 1);
-        let layer_type = layer
-            .get("type")
-            .and_then(Value::as_str)
-            .ok_or_else(|| format!("{label}type manquant."))?;
-        if !valid_types.contains(&layer_type) {
-            return Err(format!("{label}type inconnu « {layer_type} »."));
-        }
-        for axis in ["x", "y"] {
-            let value = layer
-                .get(axis)
-                .and_then(Value::as_u64)
-                .ok_or_else(|| format!("{label}position {axis} invalide."))?;
-            let maximum = if axis == "x" { 63 } else { 15 };
-            if value > maximum {
-                return Err(format!("{label}{axis} doit être compris entre 0 et {maximum}."));
-            }
-        }
-        if layer_type != "btc_logo" {
-            let color = layer
-                .get("color")
-                .and_then(Value::as_str)
-                .unwrap_or("#00ff40");
-            let valid_hex = color.len() == 7
-                && color.starts_with('#')
-                && color[1..].chars().all(|character| character.is_ascii_hexdigit());
-            if !valid_hex {
-                return Err(format!("{label}couleur hexadécimale invalide."));
-            }
-            if let Some(size) = layer.get("font_size") {
-                let size = size
-                    .as_u64()
-                    .ok_or_else(|| format!("{label}taille de police invalide."))?;
-                if !(4..=16).contains(&size) {
-                    return Err(format!("{label}taille de police hors limites (4–16)."));
-                }
-            }
-            if layer_type == "text"
-                && layer.get("text").is_some_and(|text| !text.is_string())
-            {
-                return Err(format!("{label}texte invalide."));
-            }
-        }
+    if layers.len() > MAX_SCENE_LAYERS {
+        return Err(format!(
+            "La scène contient trop de calques (maximum : {MAX_SCENE_LAYERS})."
+        ));
     }
+
+    let scene_str = serde_json::to_string(scene)
+        .map_err(|error| format!("Scène JSON invalide : {error}"))?;
+
+    if scene_str.len() > MAX_SCENE_JSON_BYTES {
+        return Err(format!(
+            "La scène est trop volumineuse (maximum : {MAX_SCENE_JSON_BYTES} octets)."
+        ));
+    }
+
+    let project = project_dir();
+    let python = project.join("venv/bin/python");
+    let script = project.join("panel.py");
+    if !python.is_file() {
+        return Err(format!("Python du venv introuvable : {}", python.display()));
+    }
+    if !script.is_file() {
+        return Err(format!("Script du panneau introuvable : {}", script.display()));
+    }
+
+    let output = Command::new(&python)
+        .arg("-u")
+        .arg(&script)
+        .arg("--validate-scene")
+        .arg("--scene-json")
+        .arg(&scene_str)
+        .current_dir(&project)
+        .output()
+        .map_err(|error| format!("Impossible d’exécuter la validation : {error}"))?;
+
+    if !output.status.success() {
+        let err_msg = String::from_utf8_lossy(&output.stderr);
+        let trimmed = err_msg.trim();
+        return Err(if trimmed.is_empty() {
+            "Validation de la scène échouée.".to_string()
+        } else {
+            trimmed.to_string()
+        });
+    }
+
     Ok(())
 }
 
