@@ -73,3 +73,74 @@ def test_build_pipeline_invalid() -> None:
     """Mode inconnu lève ValueError."""
     with pytest.raises(ValueError, match="Mode d'affichage inconnu"):
         build_pipeline("unknown_mode")
+
+
+def test_cancellable_sleep_stop_event() -> None:
+    """cancellable_sleep s'interrompt immédiatement quand stop_event est activé."""
+    import asyncio
+    from panel.loop import cancellable_sleep
+
+    async def _run() -> None:
+        stop_event = asyncio.Event()
+
+        async def trigger() -> None:
+            await asyncio.sleep(0.05)
+            stop_event.set()
+
+        asyncio.create_task(trigger())
+        interrupted = await cancellable_sleep(5.0, stop_event)
+        assert interrupted is True
+        assert stop_event.is_set()
+
+    asyncio.run(_run())
+
+
+def test_cancellable_sleep_flash_queue() -> None:
+    """cancellable_sleep s'interrompt immédiatement quand un message flash arrive."""
+    import asyncio
+    from panel.loop import cancellable_sleep
+
+    async def _run() -> None:
+        stop_event = asyncio.Event()
+        queue: asyncio.Queue = asyncio.Queue()
+
+        async def put_flash() -> None:
+            await asyncio.sleep(0.05)
+            queue.put_nowait({"text": "Alerte!", "duration": 5})
+
+        asyncio.create_task(put_flash())
+        interrupted = await cancellable_sleep(5.0, stop_event, queue)
+        assert interrupted is True
+        item = await queue.get()
+        assert item["text"] == "Alerte!"
+
+    asyncio.run(_run())
+
+
+def test_refresh_tiktok_stale_on_error(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """Si la récupération TikTok échoue, la source est marquée stale et émet source_stale."""
+    import asyncio
+    from unittest.mock import MagicMock
+    from panel.loop import DisplayContext, refresh_tiktok
+
+    async def _run() -> None:
+        def mock_fail():
+            raise ValueError("Profil introuvable")
+
+        monkeypatch.setattr("panel.loop.fetch_tiktok_follower_count", mock_fail)
+
+        mock_conn = MagicMock()
+        ctx = DisplayContext(connection=mock_conn, cached_tiktok_count=12345)
+
+        result = await refresh_tiktok(ctx)
+        assert result is None
+        assert ctx.cached_tiktok_count is None
+        assert ctx.tiktok_stale is True
+
+        captured = capsys.readouterr().out
+        assert '@@EVENT {"event": "source_stale", "source": "tiktok"' in captured
+        assert '@@EVENT {"event": "counts", "tiktok": "N/A"}' in captured
+
+    asyncio.run(_run())
+
+

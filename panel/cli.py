@@ -51,6 +51,21 @@ def parse_animation_speed(value: str) -> int:
     return speed
 
 
+def parse_api_port(value: str) -> int:
+    """Valide le numéro de port pour l’API locale."""
+    try:
+        port = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(
+            f"le port doit être un entier ({value})"
+        ) from error
+    if not (1024 <= port <= 65535):
+        raise argparse.ArgumentTypeError(
+            f"le port doit être compris entre 1024 et 65535 ({port})"
+        )
+    return port
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Construit l'analyseur d'arguments en ligne de commande."""
     parser = argparse.ArgumentParser(
@@ -131,6 +146,12 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("base64", "png", "gif"),
         default="base64",
         help="Format de sortie pour --render-once (défaut : base64).",
+    )
+    parser.add_argument(
+        "--api-port",
+        type=parse_api_port,
+        metavar="1024..65535",
+        help="Port de l’API locale HTTP (127.0.0.1) pour déclencher des messages flash.",
     )
     return parser
 
@@ -302,6 +323,7 @@ def main(argv: list[str] | None = None) -> None:
                 arguments.animation_style,
                 arguments.animation_speed_ms,
                 preview_stream=arguments.preview_stream,
+                api_port=arguments.api_port,
             )
         )
     except KeyboardInterrupt:

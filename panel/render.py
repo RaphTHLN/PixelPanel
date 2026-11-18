@@ -244,3 +244,26 @@ def create_test_pattern_hex() -> str:
     output = io.BytesIO()
     create_test_pattern_image().save(output, format="PNG")
     return output.getvalue().hex()
+
+
+def render_flash_image(text: str, color: str = "#00ff40") -> Image.Image:
+    """Rend un message flash textuel centré sur la matrice 64×16."""
+    image = Image.new("RGB", (DISPLAY_WIDTH, DISPLAY_HEIGHT), "black")
+    draw = ImageDraw.Draw(image)
+    try:
+        rgb = ImageColor.getrgb(color)
+    except ValueError:
+        rgb = (0, 255, 64)
+
+    # Sélection de la taille de police adaptée à la longueur du texte
+    font_size = 8 if len(text) > 8 else 12
+    font = get_font(font_size)
+    bbox = font.getbbox(text)
+    text_width = bbox[2] - bbox[0]
+    text_height = bbox[3] - bbox[1]
+
+    x = max(0, (DISPLAY_WIDTH - text_width) // 2)
+    y = max(0, (DISPLAY_HEIGHT - text_height) // 2 - 1)
+    draw.text((x, y), text, font=font, fill=rgb)
+    return image
+

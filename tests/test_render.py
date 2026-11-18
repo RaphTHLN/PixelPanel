@@ -167,3 +167,13 @@ def test_create_test_pattern() -> None:
     pattern_hex = create_test_pattern_hex()
     assert isinstance(pattern_hex, str)
     assert len(pattern_hex) > 0
+
+
+def test_render_flash_image() -> None:
+    """Rendu d'un message flash centré en RGB 64×16."""
+    from panel.render import render_flash_image
+    img = render_flash_image("Bravo!", "#00ff40")
+    assert isinstance(img, Image.Image)
+    assert img.size == (64, 16)
+    assert img.mode == "RGB"
+

@@ -103,6 +103,7 @@ canvas { display: block; width: 100%; height: auto; aspect-ratio: 4 / 1; image-r
 .stat small, .stat strong { display: block; }
 .stat small { overflow: hidden; color: #87958a; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .stat strong { margin-top: 4px; color: #dce8df; font: 13px var(--mono); }
+.stat strong.stale { color: #f59e0b; }
 .hardware-card { grid-column: 1; grid-row: 2; }
 .hardware-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .orientation-row { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
@@ -116,6 +117,7 @@ canvas { display: block; width: 100%; height: auto; aspect-ratio: 4 / 1; image-r
 .log-empty { margin: 0; color: #718076; font-family: "Inter", "Segoe UI", sans-serif; font-size: 11px; }
 .log-entry { margin: 0; overflow-wrap: anywhere; }
 .log-entry.success { color: #7ae99a; }
+.log-entry.warning { color: #f59e0b; }
 .log-entry.error { color: #ff9a8c; }
 .editor-grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
 .editor-matrix-wrap { margin-top: 8px; }

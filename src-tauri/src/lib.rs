@@ -1,7 +1,7 @@
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::fs;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -12,10 +12,10 @@ struct BackendState {
     active: Arc<Mutex<Option<ActiveProcess>>>,
 }
 
-#[derive(Clone)]
 struct ActiveProcess {
     pid: u32,
     kind: String,
+    stdin: Arc<Mutex<Option<std::process::ChildStdin>>>,
 }
 
 #[derive(Clone, Serialize)]
@@ -26,21 +26,227 @@ struct ProcessState {
     exit_code: Option<i32>,
 }
 
-fn project_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("src-tauri doit se trouver dans le dossier du projet")
-        .to_path_buf()
+fn get_config_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|err| format!("Impossible d’obtenir le dossier de configuration : {err}"))?;
+    if !dir.exists() {
+        fs::create_dir_all(&dir)
+            .map_err(|err| format!("Impossible de créer {} : {err}", dir.display()))?;
+    }
+    Ok(dir)
 }
 
-fn scene_path() -> PathBuf {
-    project_dir().join("scene.json")
+fn get_project_dir() -> Option<PathBuf> {
+    if let Ok(cwd) = std::env::current_dir() {
+        if cwd.join("panel.py").is_file() {
+            return Some(cwd);
+        }
+    }
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    if let Some(parent) = manifest_dir.parent() {
+        if parent.join("panel.py").is_file() {
+            return Some(parent.to_path_buf());
+        }
+    }
+    None
+}
+
+fn get_scene_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let config_dir = get_config_dir(app)?;
+    let target = config_dir.join("scene.json");
+    if !target.is_file() {
+        if let Some(project) = get_project_dir() {
+            let default_scene = project.join("scene.json");
+            if default_scene.is_file() {
+                let _ = fs::copy(&default_scene, &target);
+            }
+        }
+    }
+    Ok(target)
+}
+
+fn ensure_env_file(app: &AppHandle) -> Option<PathBuf> {
+    if let Ok(config_dir) = get_config_dir(app) {
+        let target = config_dir.join(".env");
+        if !target.is_file() {
+            if let Some(project) = get_project_dir() {
+                let default_env = project.join(".env");
+                if default_env.is_file() {
+                    let _ = fs::copy(&default_env, &target);
+                }
+            }
+        }
+        if target.is_file() {
+            return Some(target);
+        }
+    }
+    None
+}
+
+fn load_env_vars(env_path: &PathBuf) -> Vec<(String, String)> {
+    let mut vars = Vec::new();
+    if let Ok(contents) = fs::read_to_string(env_path) {
+        for line in contents.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            if let Some((key, value)) = trimmed.split_once('=') {
+                let key = key.trim().to_string();
+                let val = value.trim().trim_matches('"').trim_matches('\'').to_string();
+                if !key.is_empty() {
+                    vars.push((key, val));
+                }
+            }
+        }
+    }
+    vars
+}
+
+fn find_in_path(cmd: &str) -> Option<PathBuf> {
+    if let Some(paths) = std::env::var_os("PATH") {
+        for path in std::env::split_paths(&paths) {
+            let candidate = path.join(cmd);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+            #[cfg(windows)]
+            {
+                let candidate_exe = path.join(format!("{cmd}.exe"));
+                if candidate_exe.is_file() {
+                    return Some(candidate_exe);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn resolve_python(app: &AppHandle) -> Result<PathBuf, String> {
+    // 1. Variable d'environnement PIXELPANEL_PYTHON
+    if let Ok(val) = std::env::var("PIXELPANEL_PYTHON") {
+        let p = PathBuf::from(val.trim());
+        if p.is_file() {
+            return Ok(p);
+        }
+    }
+
+    // 2. Fichier config.json dans config_dir
+    if let Ok(config_dir) = get_config_dir(app) {
+        let config_file = config_dir.join("config.json");
+        if config_file.is_file() {
+            if let Ok(contents) = fs::read_to_string(&config_file) {
+                if let Ok(json_val) = serde_json::from_str::<Value>(&contents) {
+                    if let Some(custom_path) = json_val.get("python_path").and_then(Value::as_str) {
+                        let p = PathBuf::from(custom_path.trim());
+                        if p.is_file() {
+                            return Ok(p);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Venv local dans dossier projet
+    if let Some(project) = get_project_dir() {
+        let venv_py = project.join("venv/bin/python");
+        if venv_py.is_file() {
+            return Ok(venv_py);
+        }
+        let venv_py_win = project.join("venv/Scripts/python.exe");
+        if venv_py_win.is_file() {
+            return Ok(venv_py_win);
+        }
+    }
+
+    // 4. À côté de current_exe
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            let venv_py = parent.join("venv/bin/python");
+            if venv_py.is_file() {
+                return Ok(venv_py);
+            }
+            let venv_py_win = parent.join("venv/Scripts/python.exe");
+            if venv_py_win.is_file() {
+                return Ok(venv_py_win);
+            }
+        }
+    }
+
+    // 5. python3 ou python dans PATH
+    if let Some(path) = find_in_path("python3") {
+        return Ok(path);
+    }
+    if let Some(path) = find_in_path("python") {
+        return Ok(path);
+    }
+
+    let config_path_str = get_config_dir(app)
+        .map(|d| d.join("config.json").display().to_string())
+        .unwrap_or_else(|_| "config.json".to_string());
+
+    Err(format!(
+        "Interpréteur Python introuvable. Définissez la variable d’environnement PIXELPANEL_PYTHON ou le champ « python_path » dans {config_path_str}."
+    ))
+}
+
+fn resolve_panel_script(app: &AppHandle) -> Result<PathBuf, String> {
+    // 1. Variable d'environnement PIXELPANEL_SCRIPT
+    if let Ok(val) = std::env::var("PIXELPANEL_SCRIPT") {
+        let p = PathBuf::from(val.trim());
+        if p.is_file() {
+            return Ok(p);
+        }
+    }
+
+    // 2. Dossier projet dev
+    if let Some(project) = get_project_dir() {
+        let script = project.join("panel.py");
+        if script.is_file() {
+            return Ok(script);
+        }
+    }
+
+    // 3. Dans les ressources de l'application Tauri
+    if let Ok(res_dir) = app.path().resource_dir() {
+        let candidate = res_dir.join("panel.py");
+        if candidate.is_file() {
+            return Ok(candidate);
+        }
+    }
+
+    // 4. À côté de current_exe ou dans resources/
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            let candidate = parent.join("panel.py");
+            if candidate.is_file() {
+                return Ok(candidate);
+            }
+            let res_candidate = parent.join("resources").join("panel.py");
+            if res_candidate.is_file() {
+                return Ok(res_candidate);
+            }
+        }
+    }
+
+    // 5. Dossier de travail actuel
+    if let Ok(cwd) = std::env::current_dir() {
+        let candidate = cwd.join("panel.py");
+        if candidate.is_file() {
+            return Ok(candidate);
+        }
+    }
+
+    Err("Script panel.py introuvable. Définissez la variable d’environnement PIXELPANEL_SCRIPT ou placez le script à côté de l’application.".to_string())
 }
 
 const MAX_SCENE_JSON_BYTES: usize = 65_536;
 const MAX_SCENE_LAYERS: usize = 50;
 
-fn validate_scene(scene: &Value) -> Result<(), String> {
+fn validate_scene(app: &AppHandle, scene: &Value) -> Result<(), String> {
     let layers = scene
         .get("layers")
         .and_then(Value::as_array)
@@ -61,23 +267,29 @@ fn validate_scene(scene: &Value) -> Result<(), String> {
         ));
     }
 
-    let project = project_dir();
-    let python = project.join("venv/bin/python");
-    let script = project.join("panel.py");
-    if !python.is_file() {
-        return Err(format!("Python du venv introuvable : {}", python.display()));
-    }
-    if !script.is_file() {
-        return Err(format!("Script du panneau introuvable : {}", script.display()));
-    }
+    let python = resolve_python(app)?;
+    let script = resolve_panel_script(app)?;
+    let config_dir = get_config_dir(app)?;
 
-    let output = Command::new(&python)
-        .arg("-u")
+    let mut cmd = Command::new(&python);
+    cmd.arg("-u")
         .arg(&script)
         .arg("--validate-scene")
         .arg("--scene-json")
         .arg(&scene_str)
-        .current_dir(&project)
+        .env("PYTHONUNBUFFERED", "1")
+        .env("PIXELPANEL_CONFIG_DIR", &config_dir);
+
+    if let Some(script_dir) = script.parent() {
+        cmd.current_dir(script_dir);
+    }
+    if let Some(env_file) = ensure_env_file(app) {
+        for (k, v) in load_env_vars(&env_file) {
+            cmd.env(k, v);
+        }
+    }
+
+    let output = cmd
         .output()
         .map_err(|error| format!("Impossible d’exécuter la validation : {error}"))?;
 
@@ -140,6 +352,16 @@ fn forward_output<R: Read + Send + 'static>(app: AppHandle, stream: R) {
     });
 }
 
+fn send_stop(stdin_lock: &Arc<Mutex<Option<std::process::ChildStdin>>>) {
+    if let Ok(mut lock) = stdin_lock.lock() {
+        if let Some(mut stdin) = lock.take() {
+            let _ = stdin.write_all(b"stop\n");
+            let _ = stdin.flush();
+            drop(stdin);
+        }
+    }
+}
+
 fn launch_process(
     app: AppHandle,
     state: &BackendState,
@@ -157,38 +379,44 @@ fn launch_process(
         ));
     }
 
-    let project = project_dir();
-    let python = project.join("venv/bin/python");
-    let script = project.join("panel.py");
-    if !python.is_file() {
-        return Err(format!(
-            "Python du venv introuvable : {}",
-            python.display()
-        ));
-    }
-    if !script.is_file() {
-        return Err(format!("Script du panneau introuvable : {}", script.display()));
-    }
+    let python = resolve_python(&app)?;
+    let script = resolve_panel_script(&app)?;
+    let config_dir = get_config_dir(&app)?;
 
-    let mut child = Command::new(&python)
-        .arg("-u")
+    let mut cmd = Command::new(&python);
+    cmd.arg("-u")
         .arg(&script)
         .args(arguments)
-        .current_dir(&project)
         .env("PYTHONUNBUFFERED", "1")
-        .stdin(Stdio::null())
+        .env("PIXELPANEL_CONFIG_DIR", &config_dir)
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    if let Some(script_dir) = script.parent() {
+        cmd.current_dir(script_dir);
+    }
+    if let Some(env_file) = ensure_env_file(&app) {
+        for (k, v) in load_env_vars(&env_file) {
+            cmd.env(k, v);
+        }
+    }
+
+    let mut child = cmd
         .spawn()
         .map_err(|error| format!("Impossible de lancer Python : {error}"))?;
 
     let pid = child.id();
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
+    let child_stdin = child.stdin.take();
+    let stdin_lock = Arc::new(Mutex::new(child_stdin));
     let process_kind = kind.to_string();
+
     *active = Some(ActiveProcess {
         pid,
         kind: process_kind.clone(),
+        stdin: stdin_lock.clone(),
     });
     drop(active);
 
@@ -224,13 +452,13 @@ fn validate_brightness(brightness: u8) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn get_scene() -> Result<Value, String> {
-    let path = scene_path();
+fn get_scene(app: AppHandle) -> Result<Value, String> {
+    let path = get_scene_path(&app)?;
     match fs::read_to_string(&path) {
         Ok(contents) => {
             let scene: Value = serde_json::from_str(&contents)
                 .map_err(|error| format!("Scène JSON invalide : {error}"))?;
-            validate_scene(&scene)?;
+            validate_scene(&app, &scene)?;
             Ok(scene)
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(json!({
@@ -251,9 +479,9 @@ fn get_scene() -> Result<Value, String> {
 }
 
 #[tauri::command]
-fn save_scene(scene: Value) -> Result<(), String> {
-    validate_scene(&scene)?;
-    let path = scene_path();
+fn save_scene(app: AppHandle, scene: Value) -> Result<(), String> {
+    validate_scene(&app, &scene)?;
+    let path = get_scene_path(&app)?;
     let contents = serde_json::to_string_pretty(&scene)
         .map_err(|error| format!("Impossible d’encoder la scène : {error}"))?;
     fs::write(&path, format!("{contents}\n"))
@@ -261,30 +489,36 @@ fn save_scene(scene: Value) -> Result<(), String> {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-fn render_scene_preview(scene: Value) -> Result<String, String> {
-    validate_scene(&scene)?;
-    let project = project_dir();
-    let python = project.join("venv/bin/python");
-    let script = project.join("panel.py");
-    if !python.is_file() {
-        return Err(format!("Python du venv introuvable : {}", python.display()));
-    }
-    if !script.is_file() {
-        return Err(format!("Script du panneau introuvable : {}", script.display()));
-    }
+fn render_scene_preview(app: AppHandle, scene: Value) -> Result<String, String> {
+    validate_scene(&app, &scene)?;
+    let python = resolve_python(&app)?;
+    let script = resolve_panel_script(&app)?;
+    let config_dir = get_config_dir(&app)?;
 
     let scene_str = serde_json::to_string(&scene)
         .map_err(|error| format!("Erreur d’encodage JSON : {error}"))?;
 
-    let output = Command::new(&python)
-        .arg("-u")
+    let mut cmd = Command::new(&python);
+    cmd.arg("-u")
         .arg(&script)
         .arg("--render-once")
         .arg("--format")
         .arg("base64")
         .arg("--scene-json")
         .arg(&scene_str)
-        .current_dir(&project)
+        .env("PYTHONUNBUFFERED", "1")
+        .env("PIXELPANEL_CONFIG_DIR", &config_dir);
+
+    if let Some(script_dir) = script.parent() {
+        cmd.current_dir(script_dir);
+    }
+    if let Some(env_file) = ensure_env_file(&app) {
+        for (k, v) in load_env_vars(&env_file) {
+            cmd.env(k, v);
+        }
+    }
+
+    let output = cmd
         .output()
         .map_err(|error| format!("Impossible d’exécuter Python : {error}"))?;
 
@@ -319,12 +553,13 @@ fn start_panel(
     if !(40..=1000).contains(&animation_speed_ms) {
         return Err("La vitesse doit être comprise entre 40 et 1000 ms.".to_string());
     }
+    let scene_file_path = get_scene_path(&app)?;
     if display == "scene" {
         let scene = scene.ok_or_else(|| "La scène personnalisée est absente.".to_string())?;
-        validate_scene(&scene)?;
+        validate_scene(&app, &scene)?;
         let contents = serde_json::to_string_pretty(&scene)
             .map_err(|error| format!("Impossible d’encoder la scène : {error}"))?;
-        fs::write(scene_path(), format!("{contents}\n"))
+        fs::write(&scene_file_path, format!("{contents}\n"))
             .map_err(|error| format!("Impossible d’enregistrer la scène : {error}"))?;
     }
 
@@ -342,7 +577,7 @@ fn start_panel(
     if arguments[1] == "scene" {
         arguments.extend([
             "--scene-file".to_string(),
-            scene_path().to_string_lossy().to_string(),
+            scene_file_path.to_string_lossy().to_string(),
         ]);
     }
     launch_process(app, &state, &arguments, "display")
@@ -392,14 +627,7 @@ fn stop_panel(state: State<'_, BackendState>) -> Result<(), String> {
     let process = active
         .as_ref()
         .ok_or_else(|| "Aucun processus panneau n’est en cours.".to_string())?;
-    let result = unsafe { libc::kill(process.pid as libc::pid_t, libc::SIGINT) };
-    if result == -1 {
-        return Err(format!(
-            "Impossible d’interrompre le processus {} : {}",
-            process.pid,
-            std::io::Error::last_os_error()
-        ));
-    }
+    send_stop(&process.stdin);
     Ok(())
 }
 
@@ -426,9 +654,7 @@ fn get_process_state(state: State<'_, BackendState>) -> Result<ProcessState, Str
 fn request_stop(state: &BackendState) {
     if let Ok(active) = state.active.lock() {
         if let Some(process) = active.as_ref() {
-            unsafe {
-                libc::kill(process.pid as libc::pid_t, libc::SIGINT);
-            }
+            send_stop(&process.stdin);
         }
     }
 }
@@ -436,6 +662,12 @@ fn request_stop(state: &BackendState) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .setup(|app| {
+            let handle = app.handle();
+            let _ = get_scene_path(handle);
+            let _ = ensure_env_file(handle);
+            Ok(())
+        })
         .manage(BackendState::default())
         .invoke_handler(tauri::generate_handler![
             get_scene,

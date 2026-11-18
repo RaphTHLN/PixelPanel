@@ -14,7 +14,11 @@ def load_panel_mac() -> str:
     address = os.environ.get("PANEL_MAC", "").strip()
     if address:
         return address
-    for candidate in (Path.cwd() / ".env", PROJECT_ROOT / ".env"):
+    candidates = [Path.cwd() / ".env", PROJECT_ROOT / ".env"]
+    config_dir_env = os.environ.get("PIXELPANEL_CONFIG_DIR")
+    if config_dir_env:
+        candidates.insert(0, Path(config_dir_env) / ".env")
+    for candidate in candidates:
         if candidate.is_file():
             try:
                 lines = candidate.read_text(encoding="utf-8").splitlines()

@@ -319,7 +319,27 @@ function handlePanelEvent(payload) {
     }
     if (payload.tiktok !== undefined) {
       lastCounts.tiktok = payload.tiktok;
-      $("#tiktok-stat").textContent = payload.tiktok;
+      const statElem = $("#tiktok-stat");
+      if (statElem) {
+        statElem.textContent = payload.tiktok;
+        if (payload.tiktok === "N/A") {
+          statElem.classList.add("stale");
+        } else {
+          statElem.classList.remove("stale");
+          statElem.removeAttribute("title");
+        }
+      }
+    }
+  } else if (event === "source_stale") {
+    if (payload.source === "tiktok") {
+      lastCounts.tiktok = "N/A";
+      const statElem = $("#tiktok-stat");
+      if (statElem) {
+        statElem.textContent = "N/A";
+        statElem.classList.add("stale");
+        statElem.title = payload.error ? `Source TikTok indisponible : ${payload.error}` : "Source TikTok indisponible";
+      }
+      log(`Données TikTok indisponibles (${payload.error || "erreur inconnue"}), affichage forcé à N/A.`, "warning");
     }
   } else if (event === "frame") {
     handleFrameEvent(payload);

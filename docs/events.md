@@ -58,13 +58,13 @@ Signale le début d’affichage d’un contenu sur le panneau.
 ```json
 {
   "event": "show",
-  "scene": "clock" | "members" | "tiktok" | "scene" | "test_pattern",
+  "scene": "clock" | "members" | "tiktok" | "scene" | "test_pattern" | "flash",
   "value": "12 450"
 }
 ```
 
 - `scene` : nom de la scène affichée.
-- `value` *(optionnel)* : valeur affichée pour les compteurs (ex. total ou variation `+5`).
+- `value` *(optionnel)* : valeur affichée pour les compteurs (ex. total ou variation `+5`) ou texte du message flash.
 
 ### 2.4 `frame`
 Transmet l'image rendue à la résolution native 64×16 (activé avec `--preview-stream`). Le frontend l'utilise comme unique source de vérité visuelle pour la matrice LED.
@@ -93,6 +93,18 @@ Signale l’achèvement d’une commande matérielle ponctuelle (allumage, extin
   "action": "power_on" | "power_off" | "brightness" | "orientation" | "test_pattern" | "reconnect"
 }
 ```
+
+### 2.6 `source_stale`
+Signale qu'une source externe (par exemple TikTok) est devenue indisponible ou a échoué. Le front passe son indicateur en état "périmé / N/A" et ne conserve pas une fausse valeur.
+
+```json
+{
+  "event": "source_stale",
+  "source": "tiktok" | "discord",
+  "error": "description de l'erreur"
+}
+```
+
 
 ---
 
