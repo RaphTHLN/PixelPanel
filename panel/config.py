@@ -37,9 +37,6 @@ PANEL_MAC = load_panel_mac()
 INVITE_CODE = "breakthecode"
 TIKTOK_USERNAME = "gabrielleintech"
 TIKTOK_URL = f"https://www.tiktok.com/@{TIKTOK_USERNAME}"
-LOGO_PATH = PROJECT_ROOT / "BTC.png"
-if not LOGO_PATH.is_file():
-    LOGO_PATH = Path("BTC.png")
 
 DISPLAY_WIDTH = 64
 DISPLAY_HEIGHT = 16
@@ -61,4 +58,4 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(message)s",
     datefmt="%H:%M:%S",
 )
-logger = logging.getLogger("breakthecode-panel")
+logger = logging.getLogger("pixelpanel")

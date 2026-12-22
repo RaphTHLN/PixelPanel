@@ -1,12 +1,12 @@
 [package]
-name = "breakthecode-panel"
+name = "pixelpanel"
 version = "1.0.0"
 description = "PixelPanel Studio, interface Tauri pour un panneau iPixel Color"
-authors = ["BreakTheCode"]
+authors = ["PixelPanel"]
 edition = "2021"
 
 [lib]
-name = "breakthecode_panel_lib"
+name = "pixelpanel_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

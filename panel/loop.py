@@ -25,10 +25,11 @@ from panel.events import emit
 from panel.render import (
     create_image_animation,
     create_member_image,
+    encode_gif_hex,
     generate_animation_frames,
     image_to_base64_png,
     render_clock_image,
-    render_flash_image,
+    render_flash_frames,
     render_scene,
 )
 from panel.sources import (
@@ -265,9 +266,10 @@ async def display_flash(
     duration = float(flash.get("duration", 5))
 
     emit("show", scene="flash", value=text)
-    flash_img = render_flash_image(text, color)
+    frames = render_flash_frames(text, color, ctx.animation_style)
+    # Un texte qui défile est montré au moins une fois en entier.
+    duration = max(duration, len(frames) * ctx.animation_speed_ms / 1000)
     if ctx.preview_stream:
-        frames = generate_animation_frames(flash_img, ctx.animation_style)
         frames_b64 = [image_to_base64_png(f) for f in frames]
         emit(
             "frame",
@@ -278,9 +280,7 @@ async def display_flash(
             duration_ms=ctx.animation_speed_ms,
         )
     logger.info("Affichage du message flash : '%s' (durée: %ss).", text, duration)
-    gif_hex = create_image_animation(
-        flash_img, ctx.animation_style, ctx.animation_speed_ms
-    )
+    gif_hex = encode_gif_hex(frames, ctx.animation_speed_ms)
     await ctx.connection.run(
         lambda: ctx.connection.client.send_image_hex(
             hex_string=gif_hex,

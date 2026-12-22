@@ -1,0 +1,13 @@
+[Unit]
+Description=PixelPanel Studio - Horloge et compteurs sur panneau iPixel Color
+
+[Service]
+Type=simple
+WorkingDirectory=%h/pixelpanel
+ExecStart=%h/pixelpanel/venv/bin/python %h/pixelpanel/panel.py --display all
+EnvironmentFile=-%h/pixelpanel/.env
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

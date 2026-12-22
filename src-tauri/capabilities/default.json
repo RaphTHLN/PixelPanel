@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions de base de la fenêtre BreakTheCode Panel",
+  "description": "Permissions de base de la fenêtre PixelPanel",
   "windows": ["main"],
   "permissions": ["core:default"]
 }

@@ -12,7 +12,6 @@ from panel.config import (
     FONT_PATH,
     INITIAL_BACKOFF,
     INVITE_CODE,
-    LOGO_PATH,
     MAX_BACKOFF,
     PANEL_MAC,
     REFRESH_INTERVAL,
@@ -33,7 +32,7 @@ from panel.render import (
     image_to_hex,
     load_scene,
     render_scene,
-    tinted_logo,
+    fit_text,
 )
 from panel.sources import (
     DiscordRateLimitedError,
@@ -54,7 +53,6 @@ __all__ = [
     "FONT_PATH",
     "INITIAL_BACKOFF",
     "INVITE_CODE",
-    "LOGO_PATH",
     "MAX_BACKOFF",
     "PANEL_MAC",
     "REFRESH_INTERVAL",
@@ -84,5 +82,5 @@ __all__ = [
     "render_scene",
     "retry_after_seconds",
     "run_display_loop",
-    "tinted_logo",
+    "fit_text",
 ]

@@ -70,7 +70,7 @@ def build_parser() -> argparse.ArgumentParser:
     """Construit l'analyseur d'arguments en ligne de commande."""
     parser = argparse.ArgumentParser(
         prog="panel.py",
-        description="Horloge et compteur de membres BreakTheCode pour un panneau iPixel Color.",
+        description="Horloge et compteurs PixelPanel Studio pour un panneau iPixel Color.",
     )
     parser.add_argument(
         "--display",

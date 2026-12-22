@@ -14,12 +14,13 @@ from panel.render import (
     create_member_image,
     create_test_pattern_hex,
     create_test_pattern_image,
+    fit_text,
     generate_animation_frames,
     image_to_base64_png,
     load_scene,
     render_clock_image,
+    render_flash_frames,
     render_scene,
-    tinted_logo,
 )
 
 
@@ -36,12 +37,33 @@ def test_create_member_image_returns_pil_image() -> None:
     assert img_tiktok.mode == "RGB"
 
 
-def test_tinted_logo_dimensions_and_mode() -> None:
-    """tinted_logo produit une image RGBA aux dimensions maximales demandées."""
-    logo = tinted_logo((12, 12))
-    assert isinstance(logo, Image.Image)
-    assert logo.mode == "RGBA"
-    assert logo.width <= 12 and logo.height <= 12
+@pytest.mark.parametrize("text", ["0", "-3", "N/A", "21 417", "999 999", "1 234 567"])
+def test_fit_text_fits_beside_icon(text: str) -> None:
+    """Un compteur tient toujours dans les 47 colonnes à droite de l’icône."""
+    mask = fit_text(text, 47)
+    assert 0 < mask.width <= 47
+    assert 0 < mask.height <= 16
+
+
+def test_long_flash_scrolls_and_short_flash_does_not() -> None:
+    """Un message trop large traverse l’écran, un message court reste centré."""
+    assert len(render_flash_frames("Bravo !", "#ff5533", "static")) == 1
+    frames = render_flash_frames("Nouvel abonné !", "#ff5533", "static")
+    assert len(frames) > 16
+    assert all(frame.size == (64, 16) for frame in frames)
+    assert frames[8].getbbox() is not None
+
+
+def test_fit_text_blank_does_not_crash() -> None:
+    """Un texte sans pixel visible ne fait pas échouer le rendu."""
+    assert fit_text(" ", 64).getbbox() is None
+
+
+def test_scene_text_is_not_antialiased() -> None:
+    """Chaque LED d’un texte est soit éteinte, soit à la couleur demandée."""
+    layer = {"type": "text", "x": 0, "y": 0, "text": "Salut", "font_size": 11, "color": "#ffffff"}
+    colors = {color for _, color in render_scene([layer], {}).getcolors()}
+    assert colors == {(0, 0, 0), (255, 255, 255)}
 
 
 def test_generate_animation_frames() -> None:

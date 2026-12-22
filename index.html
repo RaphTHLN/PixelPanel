@@ -3,162 +3,141 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0b100d" />
+    <meta name="theme-color" content="#eceef0" />
     <title>PixelPanel Studio</title>
   </head>
   <body>
-    <div class="app-shell">
-      <header class="topbar">
-        <a class="brand" href="#" aria-label="PixelPanel Studio — BreakTheCode">
-          <span class="brand-mark">BTC</span>
-          <span><strong>PixelPanel</strong><small>by BreakTheCode</small></span>
-        </a>
-        <nav class="tabs" aria-label="Sections">
-          <button class="tab active" data-tab="dashboard">Contrôle</button>
-          <button class="tab" data-tab="editor">Éditeur de scène</button>
-        </nav>
-        <div class="connection">
-          <span id="status-dot" class="status-dot"></span>
-          <span id="status-label">Hors ligne</span>
+    <header class="topbar">
+      <div class="brand">
+        <svg viewBox="0 0 16 8" width="40" height="20" aria-hidden="true">
+          <rect width="16" height="8" rx="1" fill="#0b0b0c" />
+          <path fill="#ffb224" d="M4 1.5h3v3H5v2H4zm1 1v1h1v-1zM9 1.5h3v3h-2v2H9zm1 1v1h1v-1z" fill-rule="evenodd" />
+        </svg>
+        <strong>PixelPanel Studio</strong>
+      </div>
+      <nav class="tabs" aria-label="Sections">
+        <button class="tab" data-tab="dashboard" aria-current="page">Contrôle</button>
+        <button class="tab" data-tab="editor">Scène</button>
+      </nav>
+      <div class="run">
+        <span class="status" role="status"><i id="status-dot" class="status-dot"></i><span id="status-label">Hors ligne</span></span>
+        <button id="start-button" class="button primary">Démarrer</button>
+        <button id="stop-button" class="button" disabled>Arrêter</button>
+      </div>
+    </header>
+
+    <main>
+      <section id="dashboard" class="page active">
+        <h1 class="sr-only">Contrôle du panneau</h1>
+        <div class="screen"><canvas id="preview" width="1280" height="320" role="img" aria-label="Aperçu du panneau LED"></canvas></div>
+        <div class="caption">
+          <span id="preview-caption">À l’arrêt · 64 × 16</span>
+          <div class="choices compact" role="radiogroup" aria-label="Rendu de l’aperçu">
+            <label><input type="radio" name="preview-style" value="dots" checked /><span>Points LED</span></label>
+            <label><input type="radio" name="preview-style" value="smooth" /><span>Pixels pleins</span></label>
+          </div>
         </div>
-      </header>
 
-      <main>
-        <section id="dashboard" class="page active">
-          <div class="page-heading">
-            <div>
-              <p class="eyebrow">iPIXEL COLOR · 64 × 16</p>
-              <h1>Votre panneau, <span>en direct.</span></h1>
-              <p class="subtitle">Pilotez les contenus, l’animation et les réglages du panneau.</p>
-            </div>
-            <div class="device-chip"><span></span> BLE · iPixel Color · 64×16</div>
-          </div>
+        <div class="choices sources" role="radiogroup" aria-label="Contenu affiché">
+          <label><input type="radio" name="display-mode" value="all" checked /><span>Tout</span></label>
+          <label><input type="radio" name="display-mode" value="clock" /><span>Horloge</span></label>
+          <label><input type="radio" name="display-mode" value="members" /><span>Discord</span></label>
+          <label><input type="radio" name="display-mode" value="tiktok" /><span>TikTok</span></label>
+          <label><input type="radio" name="display-mode" value="both" /><span>Horloge et Discord</span></label>
+          <label><input type="radio" name="display-mode" value="scene" /><span>Ma scène</span></label>
+        </div>
 
-          <div class="dashboard-grid">
-            <section class="card controls-card">
-              <div class="card-heading">
-                <div><p class="eyebrow">AFFICHAGE</p><h2>Contenu & rendu</h2></div>
-                <span class="step-badge">01</span>
-              </div>
-              <label class="field-label" for="display-mode">Mode d’affichage</label>
-              <select id="display-mode">
-                <option value="all">Tout — horloge, Discord et TikTok</option>
-                <option value="clock">Horloge uniquement</option>
-                <option value="members">Discord uniquement</option>
-                <option value="tiktok">TikTok uniquement</option>
-                <option value="both">Horloge et Discord</option>
-                <option value="scene">Scène personnalisée</option>
-              </select>
-
-              <div class="range-heading">
-                <label class="field-label" for="brightness">Luminosité</label>
-                <output id="brightness-value">55 %</output>
-              </div>
+        <div class="columns">
+          <section aria-labelledby="settings-title">
+            <h2 id="settings-title">Réglages</h2>
+            <div class="field">
+              <label for="brightness">Luminosité</label><output id="brightness-value" for="brightness">55 %</output>
               <input id="brightness" type="range" min="0" max="100" value="55" />
+            </div>
+            <div class="field">
+              <label for="speed">Durée d’une image</label><output id="speed-value" for="speed">120 ms</output>
+              <input id="speed" type="range" min="40" max="1000" step="10" value="120" />
+            </div>
+            <span id="animation-label" class="label">Animation</span>
+            <div id="animation" class="choices pairs" role="radiogroup" aria-labelledby="animation-label"></div>
+            <button id="reconnect-button" class="button wide">Reconnecter le panneau</button>
+          </section>
 
-              <div class="two-fields">
-                <div>
-                  <label class="field-label" for="animation">Animation</label>
-                  <select id="animation">
-                    <option value="pulse_scan">Pulsation + balayage</option>
-                    <option value="pulse">Pulsation</option>
-                    <option value="scan">Balayage</option>
-                    <option value="static">Statique</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="field-label" for="speed">Vitesse <output id="speed-value">120 ms</output></label>
-                  <input id="speed" type="range" min="40" max="1000" step="10" value="120" />
-                </div>
-              </div>
+          <section aria-labelledby="counters-title">
+            <h2 id="counters-title">Compteurs</h2>
+            <dl class="counters">
+              <div><dt>Membres Discord</dt><dd id="members-stat">–</dd></div>
+              <div><dt>En ligne sur Discord</dt><dd id="online-stat">–</dd></div>
+              <div><dt>Abonnés TikTok</dt><dd id="tiktok-stat">–</dd></div>
+            </dl>
+          </section>
 
-              <div class="action-row">
-                <button id="start-button" class="button primary"><span class="play-icon">▶</span> Démarrer</button>
-                <button id="stop-button" class="button secondary" disabled>Arrêter</button>
-                <button id="reconnect-button" class="button icon-button" title="Reconnecter le panneau" aria-label="Reconnecter">↻</button>
+          <section aria-labelledby="hardware-title">
+            <h2 id="hardware-title">Panneau</h2>
+            <div class="buttons">
+              <button class="button" data-action="power_on">Allumer</button>
+              <button class="button danger" data-action="power_off">Éteindre</button>
+              <button class="button" data-action="brightness">Régler la luminosité</button>
+              <button class="button" data-action="test_pattern">Motif de test</button>
+            </div>
+            <span id="orientation-label" class="label">Orientation</span>
+            <div class="inline">
+              <div class="choices" role="radiogroup" aria-labelledby="orientation-label">
+                <label><input type="radio" name="orientation" value="0" checked /><span>0</span></label>
+                <label><input type="radio" name="orientation" value="1" /><span>1</span></label>
+                <label><input type="radio" name="orientation" value="2" /><span>2</span></label>
+                <label><input type="radio" name="orientation" value="3" /><span>3</span></label>
               </div>
-            </section>
+              <button id="orientation-button" class="button">Appliquer</button>
+            </div>
+            <p class="hint">Commandes disponibles quand l’affichage est arrêté</p>
+          </section>
+        </div>
+      </section>
 
-            <section class="card preview-card">
-              <div class="card-heading">
-                <div><p class="eyebrow">APERÇU TEMPS RÉEL</p><h2>Simulation du panneau</h2></div>
-                <div class="preview-tools">
-                  <select id="preview-style" aria-label="Mode de rendu de l’aperçu">
-                    <option value="smooth">Aperçu propre</option>
-                    <option value="dots">Points LED · 64×16</option>
-                  </select>
-                  <span class="live-indicator"><i></i> SIMULATION</span>
-                </div>
-              </div>
-              <div class="matrix-wrap">
-                <div class="matrix-bezel"><canvas id="preview" width="960" height="240" aria-label="Simulation de la matrice LED"></canvas></div>
-                <div class="matrix-meta"><span>64 colonnes</span><span id="preview-mode">Mode Tout · 64×16</span><span>16 lignes</span></div>
-              </div>
-              <div class="stats-row">
-                <div class="stat"><span class="stat-icon discord">◉</span><div><small>Membres Discord</small><strong id="members-stat">----</strong></div></div>
-                <div class="stat"><span class="stat-icon online">●</span><div><small>En ligne</small><strong id="online-stat">----</strong></div></div>
-                <div class="stat"><span class="stat-icon tiktok">♪</span><div><small>Abonnés TikTok</small><strong id="tiktok-stat">----</strong></div></div>
-              </div>
-            </section>
+      <section id="editor" class="page">
+        <h1 class="sr-only">Éditeur de scène</h1>
+        <div class="screen"><canvas id="scene-canvas" width="1280" height="320" role="img" aria-label="Éditeur de scène"></canvas></div>
+        <div class="caption">
+          <span>Glissez un élément pour le déplacer</span>
+          <button id="save-scene" class="button primary">Enregistrer la scène</button>
+        </div>
 
-            <section class="card hardware-card">
-              <div class="card-heading">
-                <div><p class="eyebrow">MATÉRIEL</p><h2>Commandes du panneau</h2></div>
-                <span class="step-badge">02</span>
-              </div>
-              <div class="hardware-actions">
-                <button class="button secondary" data-action="power_on">Allumer</button>
-                <button class="button danger" data-action="power_off">Éteindre</button>
-                <button class="button secondary" data-action="brightness">Appliquer la luminosité</button>
-                <button class="button secondary" data-action="test_pattern">Motif de test</button>
-              </div>
-              <div class="orientation-row">
-                <label class="field-label" for="orientation">Orientation</label>
-                <select id="orientation"><option>0</option><option>1</option><option>2</option><option>3</option></select>
-                <button id="orientation-button" class="button secondary">Appliquer</button>
-              </div>
-              <p class="hint">Les actions matérielles sont exécutées uniquement à votre demande.</p>
-            </section>
+        <div class="columns editor-columns">
+          <section aria-labelledby="add-title">
+            <h2 id="add-title">Ajouter</h2>
+            <div id="add-layer" class="buttons"></div>
+          </section>
 
-            <section class="card log-card">
-              <div class="card-heading">
-                <div><p class="eyebrow">ACTIVITÉ</p><h2>Journal système</h2></div>
-                <button id="clear-log" class="text-button">Effacer</button>
-              </div>
-              <div id="log" class="log" role="log" aria-live="polite"><p class="log-empty">Les messages du panneau apparaîtront ici.</p></div>
-            </section>
-          </div>
-        </section>
+          <section aria-labelledby="layers-title">
+            <h2 id="layers-title">Éléments <span id="layer-count" class="count">0</span></h2>
+            <div id="layer-list" class="layer-list"></div>
+          </section>
 
-        <section id="editor" class="page">
-          <div class="page-heading">
-            <div><p class="eyebrow">CRÉATION VISUELLE</p><h1>Composez votre <span>scène.</span></h1><p class="subtitle">Ajoutez des widgets et placez-les librement sur la matrice 64 × 16.</p></div>
-            <button id="save-scene" class="button primary">Enregistrer la scène</button>
-          </div>
-          <div class="editor-grid">
-            <section class="card scene-card">
-              <div class="card-heading"><div><p class="eyebrow">ZONE DE TRAVAIL</p><h2>Écran LED</h2></div><span class="live-indicator"><i></i> APERÇU</span></div>
-              <div class="matrix-wrap editor-matrix-wrap"><div class="matrix-bezel"><canvas id="scene-canvas" width="960" height="240" aria-label="Éditeur de scène"></canvas></div><div class="matrix-meta"><span>64 colonnes</span><span>Glissez les calques pour les déplacer</span><span>16 lignes</span></div></div>
-              <div class="editor-properties">
-                <label class="field-label" for="layer-text">Texte du calque</label>
-                <div class="property-row"><input id="layer-text" type="text" maxlength="40" placeholder="Texte libre" /><label class="color-control">Couleur <input id="layer-color" type="color" value="#00ff40" /></label></div>
-                <label class="field-label" for="font-size">Taille du texte <output id="font-size-value">12 px</output></label>
-                <input id="font-size" type="range" min="4" max="16" value="12" />
-              </div>
-            </section>
-            <section class="card layers-card">
-              <div class="card-heading"><div><p class="eyebrow">CALQUES</p><h2>Éléments de la scène</h2></div><span id="layer-count" class="step-badge">02</span></div>
-              <label class="field-label" for="layer-type">Ajouter un widget</label>
-              <div class="add-layer-row"><select id="layer-type"><option value="text">Texte libre</option><option value="clock">Horloge</option><option value="discord_members">Membres Discord</option><option value="discord_online">Présents Discord</option><option value="tiktok_followers">Abonnés TikTok</option><option value="btc_logo">Logo BTC</option></select><button id="add-layer" class="button primary">Ajouter</button></div>
-              <div id="layer-list" class="layer-list"></div>
-              <button id="remove-layer" class="button danger remove-layer">Supprimer le calque sélectionné</button>
-              <div class="scene-note"><span>✦</span><p>Les compteurs se mettent à jour automatiquement pendant l’affichage de la scène.</p></div>
-            </section>
-          </div>
-        </section>
-      </main>
-      <footer><span>PIXELPANEL STUDIO</span><span>BreakTheCode · iPixel Color</span></footer>
-    </div>
+          <section aria-labelledby="properties-title">
+            <h2 id="properties-title">Élément sélectionné</h2>
+            <label class="label" for="layer-text">Texte</label>
+            <input id="layer-text" type="text" maxlength="40" />
+            <div class="field">
+              <label for="font-size">Taille</label><output id="font-size-value" for="font-size">12 px</output>
+              <input id="font-size" type="range" min="4" max="16" value="12" />
+            </div>
+            <div class="inline spread">
+              <label class="color"><input id="layer-color" type="color" value="#00ff40" /> Couleur</label>
+              <button id="remove-layer" class="button danger">Supprimer</button>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="journal" aria-labelledby="log-title">
+        <div class="journal-head">
+          <h2 id="log-title">Journal</h2>
+          <button id="clear-log" class="button quiet">Effacer</button>
+        </div>
+        <div id="log" class="log" role="log" aria-live="polite" tabindex="0" aria-labelledby="log-title"><p class="log-empty">Les messages du panneau apparaîtront ici</p></div>
+      </section>
+    </main>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

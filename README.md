@@ -1,6 +1,6 @@
 # PixelPanel Studio
 
-Application de bureau Tauri 2 pour piloter un panneau LED iPixel Color 64×16. Son interface moderne est développée pour BreakTheCode. Le moteur BLE, les compteurs Discord/TikTok, l'API locale et les scènes personnalisées sont propulsés par Python (`panel.py`).
+Application de bureau Tauri 2 pour piloter un panneau LED iPixel Color 64×16. Le moteur BLE, les compteurs Discord/TikTok, l'API locale et les scènes personnalisées sont propulsés par Python (`panel.py`).
 
 ![Aperçu de PixelPanel Studio](docs/screenshot.png)
 
@@ -79,7 +79,7 @@ curl -X POST http://127.0.0.1:8080/flash \
   }'
 ```
 
-Le message s'affiche immédiatement sur la matrice LED pendant la durée spécifiée (en secondes), puis le cycle d'affichage normal reprend.
+Le message s'affiche immédiatement sur la matrice LED pendant la durée spécifiée (en secondes), puis le cycle d'affichage normal reprend. Un texte trop large pour la matrice défile, au moins une fois en entier.
 
 ---
 

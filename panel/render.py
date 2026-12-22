@@ -15,10 +15,52 @@ from panel.config import (
     DISPLAY_HEIGHT,
     DISPLAY_WIDTH,
     FONT_PATH,
-    LOGO_PATH,
     SCENE_LAYER_TYPES,
 )
 from panel.schema import validate_scene_dict, validate_scene_layers
+
+
+ICONS = {
+    "discord": (
+        "...##....##...",
+        "..##########..",
+        ".############.",
+        ".############.",
+        "####..##..####",
+        "####..##..####",
+        "##############",
+        "##############",
+        "###.######.###",
+        ".###......###.",
+    ),
+    "tiktok": (
+        "....##...",
+        "....##...",
+        "....####.",
+        "....#####",
+        "....##...",
+        "..####...",
+        ".#####...",
+        "##..##...",
+        "##..##...",
+        "######...",
+        ".####....",
+    ),
+    "logo": (
+        "########..########",
+        "########..########",
+        "##....##..##....##",
+        "##....##..##....##",
+        "##....##..##....##",
+        "########..########",
+        "########..########",
+        "##........##......",
+        "##........##......",
+        "##........##......",
+        "##........##......",
+        "##........##......",
+    ),
+}
 
 
 @functools.lru_cache(maxsize=32)
@@ -27,15 +69,38 @@ def get_font(size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(str(FONT_PATH), size)
 
 
-@functools.lru_cache(maxsize=8)
-def tinted_logo(size: tuple[int, int] = (12, 12)) -> Image.Image:
-    """Génère une version teintée en vert (#00ff40) du logo BTC redimensionné."""
-    logo = Image.open(LOGO_PATH).convert("RGBA")
-    logo.thumbnail(size, Image.Resampling.LANCZOS)
-    alpha = logo.getchannel("A")
-    green_logo = Image.new("RGBA", logo.size, (0, 255, 64, 0))
-    green_logo.putalpha(alpha)
-    return green_logo
+def draw_icon(
+    image: Image.Image, name: str, position: tuple[int, int], color: str
+) -> None:
+    """Dessine une icône pixel par pixel ; les points restent transparents."""
+    x, y = position
+    pixels = [
+        (x + column, y + row)
+        for row, line in enumerate(ICONS[name])
+        for column, cell in enumerate(line)
+        if cell == "#"
+    ]
+    ImageDraw.Draw(image).point(pixels, fill=color)
+
+
+def fit_text(text: str, max_width: int) -> Image.Image:
+    """Rend un texte net (sans anticrénelage), au plus grand corps qui tient en largeur."""
+    for size in range(16, 7, -1):
+        font = get_font(size)
+        mask = Image.new("1", (len(text) * 2 * size + 1, 2 * size))
+        draw = ImageDraw.Draw(mask)
+        x = 0
+        for char in text:
+            if char.isspace():
+                x += 3
+                continue
+            left, _, right, _ = font.getbbox(char, mode="1")
+            draw.text((x - left, 0), char, font=font, fill=1)
+            x += right - left + 1
+        mask = mask.crop(mask.getbbox())
+        if mask.width <= max_width:
+            break
+    return mask
 
 
 def image_to_hex(image: Image.Image, format: str = "PNG") -> str:
@@ -59,13 +124,12 @@ def render_clock_image(now: datetime | None = None) -> Image.Image:
     image = Image.new("RGB", (DISPLAY_WIDTH, DISPLAY_HEIGHT), "black")
     draw = ImageDraw.Draw(image)
     time_str = now.strftime("%H:%M")
-    font = get_font(13)
-    bbox = draw.textbbox((0, 0), time_str, font=font)
-    text_width = bbox[2] - bbox[0]
-    text_height = bbox[3] - bbox[1]
-    x = (DISPLAY_WIDTH - text_width) // 2 - bbox[0]
-    y = (DISPLAY_HEIGHT - text_height) // 2 - bbox[1]
-    draw.text((x, y), time_str, font=font, fill="#00ff40")
+    mask = fit_text(time_str, DISPLAY_WIDTH)
+    draw.bitmap(
+        ((DISPLAY_WIDTH - mask.width) // 2, (DISPLAY_HEIGHT - mask.height) // 2),
+        mask,
+        fill="#00ff40",
+    )
     return image
 
 
@@ -76,42 +140,23 @@ def create_member_image(
     image = Image.new("RGB", (DISPLAY_WIDTH, DISPLAY_HEIGHT), "black")
     draw = ImageDraw.Draw(image)
     if platform == "tiktok":
-        draw.line((8, 3, 8, 10), fill="#00ff40", width=2)
-        draw.line((8, 3, 16, 5), fill="#00ff40", width=2)
-        draw.line((16, 5, 16, 11), fill="#00ff40", width=2)
-        draw.ellipse((3, 9, 10, 15), fill="#00ff40")
-        draw.ellipse((11, 10, 18, 15), fill="#00ff40")
+        draw_icon(image, "tiktok", (2, 2), "#25f4ee")
+        draw_icon(image, "tiktok", (4, 3), "#fe2c55")
+        draw_icon(image, "tiktok", (3, 2), "#ffffff")
     else:
-        logo_green = tinted_logo((12, 12))
-        image.paste(
-            logo_green,
-            ((20 - logo_green.width) // 2, (DISPLAY_HEIGHT - logo_green.height) // 2),
-            logo_green,
-        )
-
-    draw.line((21, 2, 21, 13), fill="#005020")
+        draw_icon(image, "discord", (1, 3), "#5865f2")
 
     number = f"{count:,}".replace(",", " ") if isinstance(count, int) else str(count)
-    available_width = DISPLAY_WIDTH - 24
-    font_size = 16
-    number_font = get_font(font_size)
-    while draw.textbbox((0, 0), number, font=number_font)[2] > available_width:
-        font_size = max(4, font_size - 1)
-        number_font = get_font(font_size)
-        if font_size == 4:
-            break
-
-    center_x = 43
-    number_box = draw.textbbox((0, 0), number, font=number_font)
-    draw.text(
+    left = 17
+    available_width = DISPLAY_WIDTH - left
+    mask = fit_text(number, available_width)
+    draw.bitmap(
         (
-            center_x - (number_box[2] - number_box[0]) // 2,
-            (DISPLAY_HEIGHT - (number_box[3] - number_box[1])) // 2
-            - number_box[1],
+            left + max(0, (available_width - mask.width) // 2),
+            (DISPLAY_HEIGHT - mask.height) // 2,
         ),
-        number,
-        font=number_font,
-        fill="#00ff40",
+        mask,
+        fill="#ffffff",
     )
     return image
 
@@ -139,7 +184,7 @@ def generate_animation_frames(
             )
             ImageDraw.Draw(frame).line(
                 (scan_x, 0, scan_x, frame.height - 1),
-                fill="#005020",
+                fill="#404040",
             )
         frames.append(frame)
     return frames
@@ -152,7 +197,11 @@ def create_image_animation(
     if not 40 <= frame_duration_ms <= 1000:
         raise ValueError("La durée d’image doit être comprise entre 40 et 1000 ms")
 
-    frames = generate_animation_frames(image, style)
+    return encode_gif_hex(generate_animation_frames(image, style), frame_duration_ms)
+
+
+def encode_gif_hex(frames: list[Image.Image], frame_duration_ms: int) -> str:
+    """Encode des images successives en GIF bouclé, sérialisé en hexadécimal."""
     output = io.BytesIO()
     frames[0].save(
         output,
@@ -184,13 +233,13 @@ def render_scene(
     validate_scene_layers(layers)
     image = Image.new("RGB", (DISPLAY_WIDTH, DISPLAY_HEIGHT), "black")
     draw = ImageDraw.Draw(image)
+    draw.fontmode = "1"  # l’anticrénelage laisse des LED à demi allumées
     for layer in layers:
         layer_type = layer["type"]
         x, y = int(layer["x"]), int(layer["y"])
 
         if layer_type == "btc_logo":
-            green_logo = tinted_logo((19, 13))
-            image.paste(green_logo, (x, y), green_logo)
+            draw_icon(image, "logo", (x, y), "#ffb000")
             continue
 
         color = str(layer.get("color", "#00ff40"))
@@ -255,15 +304,27 @@ def render_flash_image(text: str, color: str = "#00ff40") -> Image.Image:
     except ValueError:
         rgb = (0, 255, 64)
 
-    # Sélection de la taille de police adaptée à la longueur du texte
-    font_size = 8 if len(text) > 8 else 12
-    font = get_font(font_size)
-    bbox = font.getbbox(text)
-    text_width = bbox[2] - bbox[0]
-    text_height = bbox[3] - bbox[1]
-
-    x = max(0, (DISPLAY_WIDTH - text_width) // 2)
-    y = max(0, (DISPLAY_HEIGHT - text_height) // 2 - 1)
-    draw.text((x, y), text, font=font, fill=rgb)
+    mask = fit_text(text, DISPLAY_WIDTH)
+    draw.bitmap(
+        (max(0, (DISPLAY_WIDTH - mask.width) // 2), (DISPLAY_HEIGHT - mask.height) // 2),
+        mask,
+        fill=rgb,
+    )
     return image
 
+
+def render_flash_frames(
+    text: str, color: str = "#00ff40", style: str = "pulse_scan"
+) -> list[Image.Image]:
+    """Anime un message flash ; un texte trop large pour la matrice défile."""
+    if fit_text(text, DISPLAY_WIDTH).width <= DISPLAY_WIDTH:
+        return generate_animation_frames(render_flash_image(text, color), style)
+    mask = fit_text(text, len(text) * DISPLAY_WIDTH)
+    frames = []
+    for x in range(DISPLAY_WIDTH, -mask.width, -4):
+        frame = Image.new("RGB", (DISPLAY_WIDTH, DISPLAY_HEIGHT), "black")
+        ImageDraw.Draw(frame).bitmap(
+            (x, (DISPLAY_HEIGHT - mask.height) // 2), mask, fill=color
+        )
+        frames.append(frame)
+    return frames

@@ -4,6 +4,7 @@ import sceneSchema from "../schema/scene.schema.json";
 import "./styles.css";
 
 const $ = (selector) => document.querySelector(selector);
+const choice = (name) => $(`input[name="${name}"]:checked`).value;
 const canvas = $("#preview");
 const context = canvas.getContext("2d");
 context.imageSmoothingEnabled = false;
@@ -28,15 +29,6 @@ const editorRasterContext = editorRasterCanvas.getContext("2d", { willReadFreque
 const schemaLayerTypes = sceneSchema.definitions?.layerTypes?.enum ?? [];
 const schemaAnimationStyles = sceneSchema.definitions?.animationStyles?.enum ?? [];
 
-const displayNames = {
-  all: "Tout",
-  clock: "Horloge",
-  members: "Discord",
-  tiktok: "TikTok",
-  both: "Horloge et Discord",
-  scene: "Scène personnalisée",
-};
-
 const animationStyleNames = {
   pulse_scan: "Pulsation + balayage",
   pulse: "Pulsation",
@@ -45,16 +37,16 @@ const animationStyleNames = {
 };
 
 const layerNames = {
-  text: "Texte libre",
+  text: "Texte",
   clock: "Horloge",
   discord_members: "Membres Discord",
   discord_online: "Présents Discord",
   tiktok_followers: "Abonnés TikTok",
-  btc_logo: "Logo BTC",
+  btc_logo: "Logo",
 };
 
 const defaultScene = {
-  name: "Scène BreakTheCode",
+  name: "Scène PixelPanel",
   layers: [
     { type: "btc_logo", x: 1, y: 1 },
     { type: "discord_members", x: 25, y: 4, font_size: 12, color: "#00ff40" },
@@ -65,9 +57,7 @@ let scene = structuredClone(defaultScene);
 let selectedLayer = 0;
 let drag = null;
 let processState = { running: false, kind: null };
-let lastCounts = { members: "----", online: "----", tiktok: "----" };
 let reconnectConfig = null;
-let activeAnimationTimer = null;
 let renderDebounceTimer = null;
 
 function log(message, kind = "normal") {
@@ -79,107 +69,6 @@ function log(message, kind = "normal") {
   $("#log").scrollTop = $("#log").scrollHeight;
 }
 
-function enhanceDropdowns() {
-  const dropdowns = [];
-  for (const select of document.querySelectorAll("select")) {
-    const wrapper = document.createElement("div");
-    wrapper.className = "custom-select";
-    select.before(wrapper);
-    wrapper.append(select);
-    select.hidden = true;
-
-    const trigger = document.createElement("button");
-    trigger.type = "button";
-    trigger.className = "select-trigger";
-    trigger.setAttribute("aria-haspopup", "listbox");
-    trigger.setAttribute("aria-expanded", "false");
-    const label = select.labels?.[0]?.textContent?.trim() || select.getAttribute("aria-label");
-    if (label) trigger.setAttribute("aria-label", label);
-    const menu = document.createElement("div");
-    menu.className = "select-menu";
-    menu.id = `${select.id}-options`;
-    menu.setAttribute("role", "listbox");
-    trigger.setAttribute("aria-controls", menu.id);
-    wrapper.append(trigger, menu);
-
-    const options = [...select.options].map((option) => {
-      const item = document.createElement("button");
-      item.type = "button";
-      item.className = "select-option";
-      item.setAttribute("role", "option");
-      item.dataset.value = option.value;
-      item.textContent = option.textContent;
-      item.addEventListener("click", () => selectValue(option.value));
-      menu.append(item);
-      return item;
-    });
-
-    function selectValue(value, restoreFocus = true) {
-      select.value = value;
-      trigger.textContent = select.selectedOptions[0]?.textContent ?? "";
-      for (const option of options) {
-        const selected = option.dataset.value === value;
-        option.setAttribute("aria-selected", String(selected));
-        option.classList.toggle("selected", selected);
-      }
-      trigger.setAttribute("aria-expanded", "false");
-      menu.hidden = true;
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-      if (restoreFocus) trigger.focus();
-    }
-
-    function close() {
-      trigger.setAttribute("aria-expanded", "false");
-      menu.hidden = true;
-    }
-
-    function open() {
-      for (const dropdown of dropdowns) dropdown.close();
-      menu.hidden = false;
-      trigger.setAttribute("aria-expanded", "true");
-      options.find((option) => option.dataset.value === select.value)?.focus();
-    }
-
-    trigger.addEventListener("click", () => {
-      if (menu.hidden) open();
-      else close();
-    });
-    trigger.addEventListener("keydown", (event) => {
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-        event.preventDefault();
-        open();
-      } else if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        menu.hidden ? open() : close();
-      }
-    });
-    menu.addEventListener("keydown", (event) => {
-      const currentIndex = options.indexOf(document.activeElement);
-      if (event.key === "Escape") {
-        close();
-        trigger.focus();
-      } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-        event.preventDefault();
-        const direction = event.key === "ArrowDown" ? 1 : -1;
-        options[(currentIndex + direction + options.length) % options.length]?.focus();
-      } else if (event.key === "Home" || event.key === "End") {
-        event.preventDefault();
-        options[event.key === "Home" ? 0 : options.length - 1]?.focus();
-      } else if (event.key === "Tab") {
-        close();
-      }
-    });
-    selectValue(select.value, false);
-    dropdowns.push({ close });
-  }
-
-  document.addEventListener("pointerdown", (event) => {
-    if (!event.target.closest(".custom-select")) {
-      for (const dropdown of dropdowns) dropdown.close();
-    }
-  });
-}
-
 function setStatus(label, tone = "offline") {
   $("#status-label").textContent = label;
   $("#status-dot").className = `status-dot ${tone}`;
@@ -189,7 +78,10 @@ function updateProcessState(state) {
   processState = state;
   $("#start-button").disabled = state.running;
   $("#stop-button").disabled = !state.running;
-  $("#reconnect-button").disabled = state.running && state.kind !== "display";
+  const live = state.running && state.kind === "display";
+  $("#reconnect-button").disabled = state.running && !live;
+  $("#reconnect-button").textContent = live ? "Relancer avec ces réglages" : "Reconnecter le panneau";
+  $("#preview-caption").textContent = `${live ? "En direct" : "À l’arrêt"} · 64 × 16`;
   for (const button of document.querySelectorAll("[data-action], #orientation-button")) {
     button.disabled = state.running;
   }
@@ -200,80 +92,236 @@ function updateProcessState(state) {
   }
 }
 
-function drawDotMatrix(ctx, rContext, width, height) {
-  const { data } = rContext.getImageData(0, 0, MATRIX_WIDTH, MATRIX_HEIGHT);
+function drawDotMatrix(ctx, data, stride, width, height, gain = 1) {
   const pitchX = width / MATRIX_WIDTH;
   const pitchY = height / MATRIX_HEIGHT;
-  const radius = Math.min(pitchX, pitchY) * 0.34;
-  ctx.fillStyle = "#050a07";
+  const radius = Math.min(pitchX, pitchY) * 0.4;
+  ctx.fillStyle = "#0b0b0c";
   ctx.fillRect(0, 0, width, height);
   for (let y = 0; y < MATRIX_HEIGHT; y += 1) {
     for (let x = 0; x < MATRIX_WIDTH; x += 1) {
-      const offset = (y * MATRIX_WIDTH + x) * 4;
-      const red = data[offset];
-      const green = data[offset + 1];
-      const blue = data[offset + 2];
-      const isLit = red + green + blue > 45;
+      const offset = (y * MATRIX_WIDTH + x) * stride;
+      const red = data[offset] * gain;
+      const green = data[offset + 1] * gain;
+      const blue = data[offset + 2] * gain;
       ctx.beginPath();
       ctx.arc((x + 0.5) * pitchX, (y + 0.5) * pitchY, radius, 0, Math.PI * 2);
-      ctx.fillStyle = isLit ? `rgb(${red} ${green} ${blue})` : "#132019";
+      ctx.fillStyle = `rgb(${Math.max(red, 27)} ${Math.max(green, 27)} ${Math.max(blue, 30)})`;
       ctx.fill();
-      ctx.strokeStyle = isLit ? "#356b43" : "#1d3023";
-      ctx.lineWidth = Math.max(0.65, radius * 0.15);
-      ctx.stroke();
     }
   }
 }
 
+// --- Aperçu animé du tableau de bord -------------------------------------
+// Chaque LED tend vers sa couleur cible : montée quasi instantanée, extinction
+// en fondu (rémanence), comme une vraie matrice. Un nouveau contenu entre par
+// un balayage colonne par colonne avec une tête d'écriture légèrement plus vive.
+const LED_COUNT = MATRIX_WIDTH * MATRIX_HEIGHT;
+const MOTION = {
+  riseMs: 16,
+  fallMs: 90,
+  powerOffFallMs: 420,
+  revealMs: 460,
+  headColumns: 3,
+  headBoost: 0.45,
+  counterMs: 700,
+};
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const ledCurrent = new Float32Array(LED_COUNT * 3);
+const ledTarget = new Float32Array(LED_COUNT * 3);
+const smoothCanvas = document.createElement("canvas");
+smoothCanvas.width = MATRIX_WIDTH;
+smoothCanvas.height = MATRIX_HEIGHT;
+const smoothContext = smoothCanvas.getContext("2d");
+const smoothImage = smoothContext.createImageData(MATRIX_WIDTH, MATRIX_HEIGHT);
+
+let playback = null;
+let reveal = null;
+let poweredOff = false;
+let loopHandle = null;
+let lastTick = 0;
+let frameToken = 0;
+
+function brightnessGain() {
+  return 0.35 + 0.65 * (Number($("#brightness").value) / 100);
+}
+
+function easeOutQuart(t) {
+  return 1 - (1 - t) ** 4;
+}
+
 function renderDashboardPreview() {
-  context.clearRect(0, 0, canvas.width, canvas.height);
-  if ($("#preview-style").value === "dots") {
-    drawDotMatrix(context, rasterContext, canvas.width, canvas.height);
-  } else {
-    context.imageSmoothingEnabled = false;
-    context.drawImage(rasterCanvas, 0, 0, canvas.width, canvas.height);
+  const gain = brightnessGain();
+  if (choice("preview-style") === "dots") {
+    drawDotMatrix(context, ledCurrent, 3, canvas.width, canvas.height, gain);
+    return;
   }
+  const pixels = smoothImage.data;
+  for (let i = 0, j = 0; i < ledCurrent.length; i += 3, j += 4) {
+    pixels[j] = ledCurrent[i] * gain;
+    pixels[j + 1] = ledCurrent[i + 1] * gain;
+    pixels[j + 2] = ledCurrent[i + 2] * gain;
+    pixels[j + 3] = 255;
+  }
+  smoothContext.putImageData(smoothImage, 0, 0);
+  context.imageSmoothingEnabled = false;
+  context.drawImage(smoothCanvas, 0, 0, canvas.width, canvas.height);
+}
+
+function computeTarget(now) {
+  if (poweredOff || !playback) {
+    ledTarget.fill(0);
+    return;
+  }
+  const { frames, durationMs, startedAt } = playback;
+  const index = frames.length > 1 ? Math.floor((now - startedAt) / durationMs) % frames.length : 0;
+  const frame = frames[index];
+  if (!reveal) {
+    ledTarget.set(frame);
+    return;
+  }
+  const progress = Math.min(1, (now - reveal.startedAt) / MOTION.revealMs);
+  if (progress >= 1) {
+    reveal = null;
+    ledTarget.set(frame);
+    return;
+  }
+  const edge = easeOutQuart(progress) * (MATRIX_WIDTH + MOTION.headColumns);
+  for (let y = 0; y < MATRIX_HEIGHT; y += 1) {
+    for (let x = 0; x < MATRIX_WIDTH; x += 1) {
+      const i = (y * MATRIX_WIDTH + x) * 3;
+      if (x < edge) {
+        const behind = edge - x;
+        const boost = behind < MOTION.headColumns ? 1 + MOTION.headBoost * (1 - behind / MOTION.headColumns) : 1;
+        ledTarget[i] = Math.min(255, frame[i] * boost);
+        ledTarget[i + 1] = Math.min(255, frame[i + 1] * boost);
+        ledTarget[i + 2] = Math.min(255, frame[i + 2] * boost);
+      } else {
+        ledTarget[i] = reveal.from[i];
+        ledTarget[i + 1] = reveal.from[i + 1];
+        ledTarget[i + 2] = reveal.from[i + 2];
+      }
+    }
+  }
+}
+
+function tick(now) {
+  const dt = lastTick ? Math.min(64, now - lastTick) : 16;
+  lastTick = now;
+  computeTarget(now);
+  const fallMs = reducedMotion.matches ? 1 : poweredOff ? MOTION.powerOffFallMs : MOTION.fallMs;
+  const rise = 1 - Math.exp(-dt / MOTION.riseMs);
+  const fall = 1 - Math.exp(-dt / fallMs);
+  let settled = true;
+  for (let i = 0; i < ledCurrent.length; i += 1) {
+    const diff = ledTarget[i] - ledCurrent[i];
+    if (Math.abs(diff) < 0.5) {
+      ledCurrent[i] = ledTarget[i];
+    } else {
+      ledCurrent[i] += diff * (diff > 0 ? rise : fall);
+      settled = false;
+    }
+  }
+  renderDashboardPreview();
+  const animating = reveal || (!poweredOff && playback?.frames.length > 1);
+  if (animating || !settled) {
+    loopHandle = requestAnimationFrame(tick);
+  } else {
+    loopHandle = null;
+    lastTick = 0;
+  }
+}
+
+function ensurePreviewLoop() {
+  if (!loopHandle) loopHandle = requestAnimationFrame(tick);
+}
+
+function decodeFrame(base64Png) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      rasterContext.clearRect(0, 0, MATRIX_WIDTH, MATRIX_HEIGHT);
+      rasterContext.drawImage(img, 0, 0);
+      const { data } = rasterContext.getImageData(0, 0, MATRIX_WIDTH, MATRIX_HEIGHT);
+      const frame = new Float32Array(LED_COUNT * 3);
+      for (let i = 0, j = 0; i < frame.length; i += 3, j += 4) {
+        frame[i] = data[j];
+        frame[i + 1] = data[j + 1];
+        frame[i + 2] = data[j + 2];
+      }
+      resolve(frame);
+    };
+    img.onerror = () => reject(new Error("image d’aperçu illisible"));
+    img.src = `data:image/png;base64,${base64Png}`;
+  });
+}
+
+async function handleFrameEvent(payload) {
+  const sources = payload.frames?.length > 1 ? payload.frames : payload.image ? [payload.image] : [];
+  if (!sources.length) return;
+  const token = ++frameToken;
+  let frames;
+  try {
+    frames = await Promise.all(sources.map(decodeFrame));
+  } catch (error) {
+    log(`Aperçu : ${error.message}`, "warning");
+    return;
+  }
+  if (token !== frameToken) return;
+  const now = performance.now();
+  reveal = reducedMotion.matches ? null : { from: ledTarget.slice(), startedAt: now };
+  playback = { frames, durationMs: Math.max(40, payload.duration_ms || 120), startedAt: now };
+  poweredOff = false;
+  ensurePreviewLoop();
+}
+
+function powerOffPreview() {
+  frameToken += 1;
+  poweredOff = true;
+  reveal = null;
+  playback = null;
+  ensurePreviewLoop();
+}
+
+// Les compteurs défilent jusqu’à leur nouvelle valeur au lieu de sauter.
+const counterTweens = new WeakMap();
+
+function setCounter(element, value) {
+  if (!element) return;
+  cancelAnimationFrame(counterTweens.get(element) ?? 0);
+  const next = String(value).trim() === "" ? NaN : Number(String(value).replace(/\s/g, ""));
+  const text = Number.isFinite(next) ? next.toLocaleString("fr-FR") : String(value);
+  const previous = Number(element.textContent.replace(/\s/g, ""));
+  if (reducedMotion.matches || !Number.isFinite(next) || !Number.isFinite(previous) || element.textContent.trim() === "" || previous === next) {
+    element.textContent = text;
+    return;
+  }
+  const startedAt = performance.now();
+  const step = (now) => {
+    const progress = Math.min(1, (now - startedAt) / MOTION.counterMs);
+    if (progress >= 1) {
+      element.textContent = text;
+      counterTweens.delete(element);
+      return;
+    }
+    element.textContent = Math.round(previous + (next - previous) * easeOutQuart(progress)).toLocaleString("fr-FR");
+    counterTweens.set(element, requestAnimationFrame(step));
+  };
+  counterTweens.set(element, requestAnimationFrame(step));
 }
 
 function renderEditorPreview() {
   sceneContext.clearRect(0, 0, sceneCanvas.width, sceneCanvas.height);
-  drawDotMatrix(sceneContext, editorRasterContext, sceneCanvas.width, sceneCanvas.height);
+  const { data } = editorRasterContext.getImageData(0, 0, MATRIX_WIDTH, MATRIX_HEIGHT);
+  drawDotMatrix(sceneContext, data, 4, sceneCanvas.width, sceneCanvas.height);
 
   if (scene.layers[selectedLayer]) {
     const layer = scene.layers[selectedLayer];
     const pitchX = sceneCanvas.width / MATRIX_WIDTH;
     const pitchY = sceneCanvas.height / MATRIX_HEIGHT;
-    sceneContext.strokeStyle = "#ffffff";
-    sceneContext.lineWidth = 1.5;
+    sceneContext.strokeStyle = "#ffb224";
+    sceneContext.lineWidth = 2;
     sceneContext.strokeRect(Number(layer.x) * pitchX, Number(layer.y) * pitchY, 8 * pitchX, 7 * pitchY);
-  }
-}
-
-function setDashboardFrame(base64Png) {
-  const img = new Image();
-  img.onload = () => {
-    rasterContext.clearRect(0, 0, MATRIX_WIDTH, MATRIX_HEIGHT);
-    rasterContext.drawImage(img, 0, 0);
-    renderDashboardPreview();
-  };
-  img.src = `data:image/png;base64,${base64Png}`;
-}
-
-function handleFrameEvent(payload) {
-  if (activeAnimationTimer) {
-    clearInterval(activeAnimationTimer);
-    activeAnimationTimer = null;
-  }
-  if (payload.frames && payload.frames.length > 1) {
-    const frames = payload.frames;
-    let frameIndex = 0;
-    setDashboardFrame(frames[0]);
-    activeAnimationTimer = setInterval(() => {
-      frameIndex = (frameIndex + 1) % frames.length;
-      setDashboardFrame(frames[frameIndex]);
-    }, payload.duration_ms || 120);
-  } else if (payload.image) {
-    setDashboardFrame(payload.image);
   }
 }
 
@@ -310,18 +358,15 @@ function handlePanelEvent(payload) {
     setStatus(label, tone);
   } else if (event === "counts") {
     if (payload.members !== undefined) {
-      lastCounts.members = payload.members;
-      $("#members-stat").textContent = payload.members;
+      setCounter($("#members-stat"), payload.members);
     }
     if (payload.online !== undefined) {
-      lastCounts.online = payload.online;
-      $("#online-stat").textContent = payload.online;
+      setCounter($("#online-stat"), payload.online);
     }
     if (payload.tiktok !== undefined) {
-      lastCounts.tiktok = payload.tiktok;
       const statElem = $("#tiktok-stat");
       if (statElem) {
-        statElem.textContent = payload.tiktok;
+        setCounter(statElem, payload.tiktok);
         if (payload.tiktok === "N/A") {
           statElem.classList.add("stale");
         } else {
@@ -332,10 +377,9 @@ function handlePanelEvent(payload) {
     }
   } else if (event === "source_stale") {
     if (payload.source === "tiktok") {
-      lastCounts.tiktok = "N/A";
       const statElem = $("#tiktok-stat");
       if (statElem) {
-        statElem.textContent = "N/A";
+        setCounter(statElem, "N/A");
         statElem.classList.add("stale");
         statElem.title = payload.error ? `Source TikTok indisponible : ${payload.error}` : "Source TikTok indisponible";
       }
@@ -345,8 +389,7 @@ function handlePanelEvent(payload) {
     handleFrameEvent(payload);
   } else if (event === "action_done") {
     if (payload.action === "power_off") {
-      rasterContext.clearRect(0, 0, MATRIX_WIDTH, MATRIX_HEIGHT);
-      renderDashboardPreview();
+      powerOffPreview();
     }
   }
 }
@@ -357,6 +400,8 @@ function refreshLayerList() {
   scene.layers.forEach((layer, index) => {
     const item = document.createElement("button");
     item.className = `layer-item${index === selectedLayer ? " selected" : ""}`;
+    item.setAttribute("aria-pressed", String(index === selectedLayer));
+    item.style.setProperty("--swatch", layer.type === "btc_logo" ? "#ffb000" : layer.color ?? "#00ff40");
     const name = document.createElement("span");
     name.className = "layer-type";
     name.textContent = layerNames[layer.type] ?? layer.type;
@@ -367,7 +412,14 @@ function refreshLayerList() {
     item.addEventListener("click", () => selectLayer(index));
     list.append(item);
   });
-  $("#layer-count").textContent = String(scene.layers.length).padStart(2, "0");
+  if (!scene.layers.length) {
+    const empty = document.createElement("p");
+    empty.className = "layer-empty";
+    empty.textContent = "La scène est vide";
+    list.append(empty);
+  }
+  $("#layer-count").textContent = String(scene.layers.length);
+  $("#remove-layer").disabled = !scene.layers.length;
   syncLayerProperties();
 }
 
@@ -416,11 +468,11 @@ async function saveScene(showMessage = true) {
 
 function panelOptions() {
   return {
-    display: $("#display-mode").value,
+    display: choice("display-mode"),
     brightness: Number($("#brightness").value),
-    animationStyle: $("#animation").value,
+    animationStyle: choice("animation"),
     animationSpeedMs: Number($("#speed").value),
-    scene: $("#display-mode").value === "scene" ? scene : null,
+    scene: choice("display-mode") === "scene" ? scene : null,
   };
 }
 
@@ -448,23 +500,23 @@ async function runAction(action, orientation = 0) {
 
 function bindEvents() {
   document.querySelectorAll(".tab").forEach((tab) => tab.addEventListener("click", () => {
-    document.querySelectorAll(".tab, .page").forEach((element) => element.classList.remove("active"));
-    tab.classList.add("active");
+    document.querySelectorAll(".tab").forEach((element) => element.removeAttribute("aria-current"));
+    document.querySelectorAll(".page").forEach((element) => element.classList.remove("active"));
+    tab.setAttribute("aria-current", "page");
     $(`#${tab.dataset.tab}`).classList.add("active");
   }));
   $("#start-button").addEventListener("click", () => startPanel());
   $("#stop-button").addEventListener("click", () => invoke("stop_panel").catch((error) => log(String(error), "error")));
   $("#brightness").addEventListener("input", (event) => {
     $("#brightness-value").textContent = `${event.target.value} %`;
+    if (!loopHandle) renderDashboardPreview();
   });
   $("#speed").addEventListener("input", (event) => {
     $("#speed-value").textContent = `${event.target.value} ms`;
   });
-  $("#display-mode").addEventListener("change", (event) => {
-    const mode = event.target.value;
-    $("#preview-mode").textContent = `Mode ${displayNames[mode] ?? mode} · 64×16`;
+  document.querySelectorAll('input[name="preview-style"]').forEach((input) => {
+    input.addEventListener("change", () => renderDashboardPreview());
   });
-  $("#preview-style").addEventListener("change", () => renderDashboardPreview());
   $("#reconnect-button").addEventListener("click", async () => {
     if (processState.running && processState.kind === "display") {
       reconnectConfig = panelOptions();
@@ -477,11 +529,12 @@ function bindEvents() {
     if (button.dataset.action === "power_off" && !window.confirm("Confirmer l’extinction du panneau LED ?")) return;
     await runAction(button.dataset.action);
   }));
-  $("#orientation-button").addEventListener("click", () => runAction("orientation", Number($("#orientation").value)));
+  $("#orientation-button").addEventListener("click", () => runAction("orientation", Number(choice("orientation"))));
   $("#clear-log").addEventListener("click", () => $("#log").replaceChildren());
   $("#save-scene").addEventListener("click", () => saveScene());
-  $("#add-layer").addEventListener("click", () => {
-    const type = $("#layer-type").value;
+  $("#add-layer").addEventListener("click", (event) => {
+    const { type } = event.target.dataset;
+    if (!type) return;
     const layer = {
       type,
       x: type === "btc_logo" || type === "text" || type === "clock" ? 1 : 25,
@@ -489,7 +542,7 @@ function bindEvents() {
       font_size: type === "clock" || type.startsWith("discord_") || type === "tiktok_followers" ? 12 : 8,
       color: "#00ff40",
     };
-    if (type === "text") layer.text = "BTC";
+    if (type === "text") layer.text = "Texte";
     scene.layers.push(layer);
     selectLayer(scene.layers.length - 1);
     scheduleSceneRender();
@@ -546,32 +599,29 @@ function bindEvents() {
 }
 
 function populateSchemaOptions() {
-  const layerSelect = $("#layer-type");
-  if (layerSelect && schemaLayerTypes.length > 0) {
-    layerSelect.replaceChildren();
-    for (const type of schemaLayerTypes) {
-      const option = document.createElement("option");
-      option.value = type;
-      option.textContent = layerNames[type] || type;
-      layerSelect.append(option);
-    }
+  for (const type of schemaLayerTypes) {
+    const button = document.createElement("button");
+    button.className = "button";
+    button.dataset.type = type;
+    button.textContent = layerNames[type] ?? type;
+    $("#add-layer").append(button);
   }
-
-  const animSelect = $("#animation");
-  if (animSelect && schemaAnimationStyles.length > 0) {
-    animSelect.replaceChildren();
-    for (const style of schemaAnimationStyles) {
-      const option = document.createElement("option");
-      option.value = style;
-      option.textContent = animationStyleNames[style] || style;
-      animSelect.append(option);
-    }
-  }
+  schemaAnimationStyles.forEach((style, index) => {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "radio";
+    input.name = "animation";
+    input.value = style;
+    input.checked = index === 0;
+    const text = document.createElement("span");
+    text.textContent = animationStyleNames[style] ?? style;
+    label.append(input, text);
+    $("#animation").append(label);
+  });
 }
 
 async function init() {
   populateSchemaOptions();
-  enhanceDropdowns();
   bindEvents();
   refreshLayerList();
   renderDashboardPreview();
@@ -594,8 +644,8 @@ async function init() {
     scheduleSceneRender();
 
     const state = await invoke("get_process_state");
-    if (state.running) setStatus("En cours", "online");
     updateProcessState(state);
+    if (state.running) setStatus("En cours", "online");
   } catch (error) {
     log(`Initialisation : ${error}`, "error");
   }

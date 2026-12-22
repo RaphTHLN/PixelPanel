@@ -462,7 +462,7 @@ fn get_scene(app: AppHandle) -> Result<Value, String> {
             Ok(scene)
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(json!({
-            "name": "Scène BreakTheCode",
+            "name": "Scène PixelPanel",
             "layers": [
                 { "type": "btc_logo", "x": 1, "y": 1 },
                 {
