@@ -47,10 +47,10 @@ Pour lancer uniquement le moteur Python en ligne de commande :
 
 L'application Tauri compilée peut être déplacée et exécutée depuis n'importe quel dossier :
 
-1. **Dossier de configuration** : les fichiers `scene.json` et `.env` sont stockés dans le dossier utilisateur standard géré par l'OS (`~/.config/fr.breakthecode.panel` sous Linux). S'ils n'existent pas au premier démarrage, ils sont automatiquement initialisés depuis les modèles du projet.
+1. **Dossier de configuration** : les fichiers `scene.json` et `.env` sont stockés dans le dossier utilisateur standard géré par l'OS (`~/.config/fr.pixelpanel.app` sous Linux). S'ils n'existent pas au premier démarrage, ils sont automatiquement initialisés depuis les modèles du projet.
 2. **Chemin de l'interpréteur Python** :
    - Par défaut, l'application recherche le virtualenv local `venv/bin/python`, puis `python3` dans le `PATH`.
-   - Vous pouvez forcer un exécutable Python spécifique en définissant la variable d’environnement `PIXELPANEL_PYTHON=/chemin/vers/python` ou en renseignant la clé `python_path` dans `~/.config/fr.breakthecode.panel/config.json`.
+   - Vous pouvez forcer un exécutable Python spécifique en définissant la variable d’environnement `PIXELPANEL_PYTHON=/chemin/vers/python` ou en renseignant la clé `python_path` dans `~/.config/fr.pixelpanel.app/config.json`.
 3. **Chemin du script moteur** :
    - Détecté automatiquement à côté du binaire ou dans les ressources de l'application.
    - Peut être surchargé avec la variable `PIXELPANEL_SCRIPT=/chemin/vers/panel.py`.
