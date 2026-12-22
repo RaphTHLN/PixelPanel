@@ -1,5 +1,8 @@
 """Tests pour le module panel.loop."""
 
+import subprocess
+import sys
+
 import pytest
 
 from panel.config import (
@@ -144,3 +147,29 @@ def test_refresh_tiktok_stale_on_error(monkeypatch: pytest.MonkeyPatch, capsys: 
     asyncio.run(_run())
 
 
+@pytest.mark.parametrize(
+    "body,sent",
+    [
+        ("pass", b""),  # interruption : quitter même si stdin reste ouvert
+        ("await stop.wait()", b"stop\n"),
+    ],
+)
+def test_listen_stdin_never_blocks_exit(body: str, sent: bytes) -> None:
+    """Le processus quitte alors que l’app garde son pipe stdin ouvert."""
+    code = (
+        "import asyncio\n"
+        "from panel.loop import listen_stdin\n"
+        "async def main():\n"
+        "    stop = asyncio.Event()\n"
+        "    listen_stdin(stop)\n"
+        f"    {body}\n"
+        "asyncio.run(main())\n"
+    )
+    process = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE)
+    try:
+        process.stdin.write(sent)
+        process.stdin.flush()
+        assert process.wait(timeout=10) == 0
+    finally:
+        process.kill()
+        process.stdin.close()

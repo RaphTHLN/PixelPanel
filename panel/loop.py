@@ -1,7 +1,8 @@
 """Boucles d’affichage data-driven pour le panneau iPixel Color."""
 
 import asyncio
-import sys
+import os
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -292,22 +293,26 @@ async def display_flash(
     await cancellable_sleep(duration, stop_event)
 
 
-async def listen_stdin(stop_event: asyncio.Event) -> None:
+def listen_stdin(stop_event: asyncio.Event) -> None:
     """Surveille stdin pour détecter une commande 'stop' ou la fermeture du pipe."""
-    try:
-        while not stop_event.is_set():
-            line = await asyncio.to_thread(sys.stdin.readline)
-            if not line:  # EOF / stdin fermé
+    loop = asyncio.get_running_loop()
+
+    def read() -> None:
+        try:
+            pending = b""
+            while chunk := os.read(0, 1024):
+                *lines, pending = (pending + chunk).split(b"\n")
+                if any(line.strip().lower() == b"stop" for line in lines):
+                    logger.info("Commande « stop » reçue sur stdin.")
+                    break
+            else:
                 logger.info("Pipe stdin fermé, demande d’arrêt.")
-                stop_event.set()
-                break
-            cmd = line.strip().lower()
-            if cmd == "stop":
-                logger.info("Commande « stop » reçue sur stdin.")
-                stop_event.set()
-                break
-    except Exception as err:
-        logger.debug("Fin de lecture stdin : %s", err)
+            loop.call_soon_threadsafe(stop_event.set)
+        except (OSError, RuntimeError) as err:
+            logger.debug("Fin de lecture stdin : %s", err)
+
+    # Thread démon : une lecture en attente ne doit pas empêcher le processus de quitter.
+    threading.Thread(target=read, daemon=True).start()
 
 
 async def cancellable_sleep(
@@ -423,7 +428,7 @@ async def run_display_loop(
             api_port, flash_queue, asyncio.get_running_loop()
         )
 
-    stdin_task = asyncio.create_task(listen_stdin(stop_event))
+    listen_stdin(stop_event)
 
     connection = PanelConnection(mac=mac, brightness=brightness)
     ctx = DisplayContext(
@@ -452,7 +457,6 @@ async def run_display_loop(
 
                 await execute_step(ctx, step, stop_event, flash_queue)
     finally:
-        stdin_task.cancel()
         if http_server is not None:
             logger.info("Arrêt du serveur HTTP API flash...")
             http_server.shutdown()
